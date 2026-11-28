@@ -13,6 +13,7 @@ import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import { RoomServiceClient } from "livekit-server-sdk";
 import { prisma } from "../db/index.ts";
 import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto.ts";
+import { validateGroqKey } from "../lib/groq.ts";
 import { invalidateInfraCache } from "./infra-service.ts";
 
 interface SelfHostInput {
@@ -32,6 +33,8 @@ interface SelfHostView {
 	r2AccountId: string;
 	r2AccessKeyId: string; // masked
 	r2Bucket: string;
+	/** Masked Groq key for editor transcripts; null when none is saved. */
+	groqApiKey: string | null;
 	lastValidatedAt: Date | null;
 }
 
@@ -108,6 +111,7 @@ function toView(config: {
 	r2AccountId: string;
 	r2AccessKeyId: string;
 	r2Bucket: string;
+	groqApiKey: string | null;
 	lastValidatedAt: Date | null;
 }): SelfHostView {
 	const mask = (encrypted: string) => {
@@ -125,6 +129,7 @@ function toView(config: {
 		r2AccountId: config.r2AccountId,
 		r2AccessKeyId: mask(config.r2AccessKeyId),
 		r2Bucket: config.r2Bucket,
+		groqApiKey: config.groqApiKey ? mask(config.groqApiKey) : null,
 		lastValidatedAt: config.lastValidatedAt,
 	};
 }
@@ -185,4 +190,27 @@ export async function deleteSelfHostConfig(userId: string): Promise<void> {
 		.delete({ where: { userId } })
 		.catch(() => undefined);
 	invalidateInfraCache(userId);
+}
+
+/**
+ * Save (validated) or clear the Groq key used to transcribe (Whisper) the
+ * recordings made on this user's own infra. Needs saved self-host keys first.
+ */
+export async function setSelfHostGroqKey(
+	userId: string,
+	apiKey: string | null,
+): Promise<SelfHostView> {
+	const existing = await prisma.selfHostConfig.findUnique({
+		where: { userId },
+		select: { id: true },
+	});
+	if (!existing) throw new Error("SELFHOST_NOT_CONFIGURED");
+	if (apiKey !== null && !(await validateGroqKey(apiKey.trim()))) {
+		throw new Error("GROQ_KEY_INVALID");
+	}
+	const config = await prisma.selfHostConfig.update({
+		where: { userId },
+		data: { groqApiKey: apiKey ? encryptSecret(apiKey.trim()) : null },
+	});
+	return toView(config);
 }

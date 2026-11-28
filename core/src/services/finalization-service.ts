@@ -55,6 +55,7 @@ import {
 } from "../lib/segment-gaps.ts";
 import { type MediaProbe, probeMedia } from "../lib/video-geometry.ts";
 import { escapeFilterPath, watermarkFontPath } from "../lib/watermark-font.ts";
+import { prepareAfterFinalize } from "./editor-prepare-service.ts";
 import { sessionOutputLimits } from "./entitlements-service.ts";
 import {
 	deleteObjects,
@@ -586,6 +587,14 @@ export async function finalizeTrack(
 								maxVideoHeight,
 							),
 				});
+				// Editor proxy + waveform, ready before anyone opens the editor.
+				await prepareAfterFinalize(recordingSessionId, recordingId).catch(
+					(error) =>
+						console.error(
+							`[Finalize] editor prep request failed for ${recordingId}:`,
+							error,
+						),
+				);
 			} catch (error) {
 				// Storage trouble: keep the track PROCESSING and let the job retry
 				// (the next attempt takes the claim over).

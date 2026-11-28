@@ -1,0 +1,365 @@
+import type { Response } from "express";
+import type { AuthenticatedRequest } from "../middlewares/auth-middleware";
+import { findOrCreateUser } from "../services/auth-service";
+import {
+	cancelOrDeleteExport,
+	checkEditorAccess,
+	createExport,
+	getEditorMedia,
+	getEditorProject,
+	getTrackPeaks,
+	listExports,
+	parseEditState,
+	saveEdit,
+} from "../services/editor-service";
+import {
+	getTranscript,
+	startTranscription,
+} from "../services/transcription-service";
+import { serializeBigInt } from "../utils/serialize";
+
+const ACCESS_ERRORS = {
+	NOT_FOUND: { status: 404, message: "Recording not found!" },
+	FORBIDDEN: { status: 403, message: "Only the host can edit this recording!" },
+	NOT_SPACE: { status: 400, message: "Only meeting recordings can be edited!" },
+	PLAN: {
+		status: 403,
+		message: "The editor is available on Pro and self-host.",
+		code: "EDITOR_REQUIRES_PRO",
+	},
+} as const;
+
+/** Auth + host check shared by every editor route. Sends the error itself. */
+async function authorize(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<string | null> {
+	if (!req.user) {
+		res.status(401).json({
+			success: false,
+			data: null,
+			message: "Authentication required!",
+		});
+		return null;
+	}
+	const sessionId = req.params.sessionId as string | undefined;
+	if (!sessionId) {
+		res.status(400).json({
+			success: false,
+			data: null,
+			message: "Recording session ID is required!",
+		});
+		return null;
+	}
+	const user = await findOrCreateUser(req.user);
+	const access = await checkEditorAccess(sessionId, user.id);
+	if (!access.ok) {
+		const error = ACCESS_ERRORS[access.reason];
+		// Same shape as UPLOAD_REQUIRES_PRO: the code rides in `data`.
+		res.status(error.status).json({
+			success: false,
+			data: "code" in error ? { code: error.code } : null,
+			message: error.message,
+		});
+		return null;
+	}
+	return sessionId;
+}
+
+export async function getEditorProjectController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const project = await getEditorProject(sessionId);
+		if (!project) {
+			res
+				.status(404)
+				.json({ success: false, data: null, message: "Recording not found!" });
+			return;
+		}
+		res.json({
+			success: true,
+			data: project,
+			message: "Editor project loaded!",
+		});
+	} catch (error) {
+		console.error("[API] Failed to load editor project:", error);
+		res.status(500).json({
+			success: false,
+			data: null,
+			message: "Failed to load editor project!",
+		});
+	}
+}
+
+export async function saveEditController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const { editId, version } = req.body ?? {};
+		const state = parseEditState(req.body?.state);
+		if (
+			typeof editId !== "string" ||
+			typeof version !== "number" ||
+			!Number.isInteger(version) ||
+			!state
+		) {
+			res
+				.status(400)
+				.json({ success: false, data: null, message: "Invalid edit!" });
+			return;
+		}
+		const result = await saveEdit(sessionId, editId, version, state);
+		if (!result.ok && result.reason === "CONFLICT") {
+			res.status(409).json({
+				success: false,
+				data: { version: result.version },
+				message: "This edit was changed somewhere else.",
+			});
+			return;
+		}
+		if (!result.ok) {
+			res
+				.status(404)
+				.json({ success: false, data: null, message: "Edit not found!" });
+			return;
+		}
+		res.json({
+			success: true,
+			data: { version: result.version },
+			message: "Edit saved!",
+		});
+	} catch (error) {
+		console.error("[API] Failed to save edit:", error);
+		res
+			.status(500)
+			.json({ success: false, data: null, message: "Failed to save edit!" });
+	}
+}
+
+export async function getEditorMediaController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const media = await getEditorMedia(sessionId);
+		if (!media) {
+			res
+				.status(404)
+				.json({ success: false, data: null, message: "Recording not found!" });
+			return;
+		}
+		res.json({ success: true, data: media, message: "Media loaded!" });
+	} catch (error) {
+		console.error("[API] Failed to load editor media:", error);
+		res
+			.status(500)
+			.json({ success: false, data: null, message: "Failed to load media!" });
+	}
+}
+
+export async function createExportController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const quality = Number(req.body?.quality);
+		const normalizeAudio = req.body?.normalizeAudio !== false;
+		const result = await createExport(sessionId, { quality, normalizeAudio });
+		if (!result.ok) {
+			const status =
+				result.reason === "NOT_FOUND"
+					? 404
+					: result.reason === "BUSY"
+						? 429
+						: 400;
+			res
+				.status(status)
+				.json({ success: false, data: null, message: result.message });
+			return;
+		}
+		res.status(201).json({
+			success: true,
+			data: { exportId: result.exportId },
+			message: "Export started!",
+		});
+	} catch (error) {
+		console.error("[API] Failed to start export:", error);
+		res
+			.status(500)
+			.json({ success: false, data: null, message: "Failed to start export!" });
+	}
+}
+
+export async function listExportsController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const exports = await listExports(sessionId);
+		res.json({
+			success: true,
+			data: serializeBigInt(exports),
+			message: "Exports loaded!",
+		});
+	} catch (error) {
+		console.error("[API] Failed to list exports:", error);
+		res
+			.status(500)
+			.json({ success: false, data: null, message: "Failed to load exports!" });
+	}
+}
+
+export async function getTrackPeaksController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const outputId = req.params.outputId as string;
+		const peaks = await getTrackPeaks(sessionId, outputId);
+		if (peaks === "NOT_FOUND") {
+			res
+				.status(404)
+				.json({ success: false, data: null, message: "Track not found!" });
+			return;
+		}
+		if (!peaks) {
+			res.status(202).json({
+				success: true,
+				data: null,
+				message: "Building waveform, try again shortly!",
+			});
+			return;
+		}
+		res.json({ success: true, data: peaks, message: "Waveform ready!" });
+	} catch (error) {
+		console.error("[API] Failed to get waveform:", error);
+		res
+			.status(500)
+			.json({ success: false, data: null, message: "Failed to get waveform!" });
+	}
+}
+
+export async function deleteExportController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const result = await cancelOrDeleteExport(
+			sessionId,
+			req.params.exportId as string,
+		);
+		if (!result) {
+			res
+				.status(404)
+				.json({ success: false, data: null, message: "Export not found!" });
+			return;
+		}
+		res.json({
+			success: true,
+			data: { result },
+			message: result === "canceled" ? "Export canceled!" : "Export removed!",
+		});
+	} catch (error) {
+		console.error("[API] Failed to remove export:", error);
+		res.status(500).json({
+			success: false,
+			data: null,
+			message: "Failed to remove export!",
+		});
+	}
+}
+
+const TRANSCRIPT_ERRORS = {
+	NOT_FOUND: { status: 404, message: "Recording not found!" },
+	NO_AUDIO: {
+		status: 400,
+		message: "This recording has no audio to transcribe.",
+	},
+	SELFHOST_KEY_MISSING: {
+		status: 400,
+		message:
+			"Add your Groq key in Settings → Self-host to transcribe recordings made on your servers.",
+	},
+	NOT_CONFIGURED: {
+		status: 503,
+		message: "Transcription isn't set up on this server yet.",
+	},
+} as const;
+
+export async function startTranscriptController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const result = await startTranscription(sessionId);
+		if (!result.ok) {
+			const error = TRANSCRIPT_ERRORS[result.reason];
+			res.status(error.status).json({
+				success: false,
+				data: { code: result.reason },
+				message: error.message,
+			});
+			return;
+		}
+		res.status(202).json({
+			success: true,
+			data: null,
+			message: "Transcribing…",
+		});
+	} catch (error) {
+		console.error("[API] Failed to start transcription:", error);
+		res.status(500).json({
+			success: false,
+			data: null,
+			message: "Failed to start transcription!",
+		});
+	}
+}
+
+export async function getTranscriptController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const transcript = await getTranscript(sessionId);
+		if (!transcript) {
+			res
+				.status(404)
+				.json({ success: false, data: null, message: "Recording not found!" });
+			return;
+		}
+		res.json({
+			success: true,
+			data: transcript,
+			message: "Transcript loaded!",
+		});
+	} catch (error) {
+		console.error("[API] Failed to load transcript:", error);
+		res.status(500).json({
+			success: false,
+			data: null,
+			message: "Failed to load transcript!",
+		});
+	}
+}

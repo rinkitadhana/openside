@@ -20,6 +20,7 @@ import {
 	getSelfHostView,
 	saveSelfHostConfig,
 	setSelfHostEnabled,
+	setSelfHostGroqKey,
 } from "../services/selfhost-service.ts";
 
 const router = express.Router();
@@ -491,6 +492,81 @@ router.delete(
 			});
 		}
 	},
+);
+
+// Groq key for transcribing (Whisper) recordings made on the user's own infra.
+const GROQ_ERRORS: Record<string, { status: number; message: string }> = {
+	SELFHOST_NOT_CONFIGURED: {
+		status: 400,
+		message: "Save your self-host keys first!",
+	},
+	GROQ_KEY_INVALID: {
+		status: 400,
+		message: "Groq rejected that key - check it and try again.",
+	},
+};
+
+async function handleGroqKey(
+	req: AuthenticatedRequest,
+	res: Response,
+	apiKey: string | null,
+): Promise<void> {
+	try {
+		if (!req.user) {
+			res.status(401).json({
+				success: false,
+				data: null,
+				message: "Authentication required!",
+			});
+			return;
+		}
+		const user = await findOrCreateUser(req.user);
+		const config = await setSelfHostGroqKey(user.id, apiKey);
+		res.status(200).json({
+			success: true,
+			data: config,
+			message: apiKey ? "Groq key saved!" : "Groq key removed!",
+		});
+	} catch (error) {
+		const known =
+			error instanceof Error ? GROQ_ERRORS[error.message] : undefined;
+		if (known) {
+			res
+				.status(known.status)
+				.json({ success: false, data: null, message: known.message });
+			return;
+		}
+		console.error("[Settings] groq key failed:", error);
+		res.status(500).json({
+			success: false,
+			data: null,
+			message: "Failed to update the Groq key!",
+		});
+	}
+}
+
+router.put(
+	"/selfhost/groq",
+	authMiddleware,
+	async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+		const apiKey =
+			typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+		if (!apiKey || apiKey.length > 200) {
+			res.status(400).json({
+				success: false,
+				data: null,
+				message: "A Groq API key is required!",
+			});
+			return;
+		}
+		await handleGroqKey(req, res, apiKey);
+	},
+);
+
+router.delete(
+	"/selfhost/groq",
+	authMiddleware,
+	(req: AuthenticatedRequest, res: Response) => handleGroqKey(req, res, null),
 );
 
 export default router;

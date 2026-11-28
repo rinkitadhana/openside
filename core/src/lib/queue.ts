@@ -21,11 +21,24 @@ const redisUrl = process.env.REDIS_URL;
 
 export const FINALIZE_QUEUE = "finalize";
 export const TRANSCODE_QUEUE = "transcode";
+export const EDITOR_PREPARE_QUEUE = "editor-prepare";
+export const EXPORT_QUEUE = "export";
+export const TRANSCRIBE_QUEUE = "transcribe";
+
+/**
+ * Until a dedicated export worker service is deployed, EXPORT_ON_GENERAL_WORKER
+ * =true (set on the API AND the general worker) routes renders to `general`.
+ */
+const exportRole: WorkerRole =
+	process.env.EXPORT_ON_GENERAL_WORKER === "true" ? "general" : "export";
 
 /** Which worker role consumes each queue. New queues go to `general`. */
 export const QUEUE_ROLES = {
 	[FINALIZE_QUEUE]: "finalize",
 	[TRANSCODE_QUEUE]: "general",
+	[EDITOR_PREPARE_QUEUE]: "general",
+	[EXPORT_QUEUE]: exportRole,
+	[TRANSCRIBE_QUEUE]: "general",
 } as const satisfies Record<string, WorkerRole>;
 
 export interface FinalizeJob {
@@ -34,6 +47,22 @@ export interface FinalizeJob {
 	 *  in parallel across the worker fleet instead of one track after another.
 	 *  Absent for screen-recorder sessions (composited per session). */
 	recordingId?: string;
+}
+
+/** Build an editor track's preview proxy + waveform (editor-prepare-service). */
+export interface EditorPrepareJob {
+	/** FinalOutput id of the track the editor plays. */
+	outputId: string;
+}
+
+/** Transcribe one Transcript row (transcription-service). */
+export interface TranscribeJob {
+	transcriptId: string;
+}
+
+/** Render one EditExport row (editor-export-service). */
+export interface ExportJob {
+	exportId: string;
 }
 
 export interface TranscodeJob {
@@ -65,6 +94,9 @@ export function createConnection(): IORedis {
 let producerConnection: IORedis | null = null;
 let finalizeQueue: Queue<FinalizeJob> | null = null;
 let transcodeQueue: Queue<TranscodeJob> | null = null;
+let editorPrepareQueue: Queue<EditorPrepareJob> | null = null;
+let exportQueue: Queue<ExportJob> | null = null;
+let transcribeQueue: Queue<TranscribeJob> | null = null;
 let producerOperations = 0;
 let producerCloseTimer: NodeJS.Timeout | null = null;
 let producerClosePromise: Promise<void> | null = null;
@@ -131,6 +163,33 @@ export function getTranscodeQueue(): Queue<TranscodeJob> {
 	return transcodeQueue;
 }
 
+export function getEditorPrepareQueue(): Queue<EditorPrepareJob> {
+	if (!editorPrepareQueue) {
+		editorPrepareQueue = new Queue<EditorPrepareJob>(EDITOR_PREPARE_QUEUE, {
+			connection: getProducerConnection(),
+		});
+	}
+	return editorPrepareQueue;
+}
+
+export function getExportQueue(): Queue<ExportJob> {
+	if (!exportQueue) {
+		exportQueue = new Queue<ExportJob>(EXPORT_QUEUE, {
+			connection: getProducerConnection(),
+		});
+	}
+	return exportQueue;
+}
+
+export function getTranscribeQueue(): Queue<TranscribeJob> {
+	if (!transcribeQueue) {
+		transcribeQueue = new Queue<TranscribeJob>(TRANSCRIBE_QUEUE, {
+			connection: getProducerConnection(),
+		});
+	}
+	return transcribeQueue;
+}
+
 /** Close producer-side queue connections so an idle serverless worker has no
  * outbound Redis traffic and Railway can put the container to sleep. */
 export async function closeQueueConnections(): Promise<void> {
@@ -140,14 +199,20 @@ export async function closeQueueConnections(): Promise<void> {
 		producerCloseTimer = null;
 	}
 
-	const queues = [finalizeQueue, transcodeQueue].filter(
-		(queue): queue is Queue<FinalizeJob> | Queue<TranscodeJob> =>
-			queue !== null,
-	);
+	const queues: Queue[] = [
+		finalizeQueue,
+		transcodeQueue,
+		editorPrepareQueue,
+		exportQueue,
+		transcribeQueue,
+	].filter((queue): queue is NonNullable<typeof queue> => queue !== null);
 	const connection = producerConnection;
 
 	finalizeQueue = null;
 	transcodeQueue = null;
+	editorPrepareQueue = null;
+	exportQueue = null;
+	transcribeQueue = null;
 	producerConnection = null;
 
 	producerClosePromise = (async () => {
@@ -359,6 +424,95 @@ export async function enqueueTranscode(job: TranscodeJob): Promise<boolean> {
 			...DEFAULT_JOB_OPTS,
 		});
 		await wakeWorker(QUEUE_ROLES[TRANSCODE_QUEUE]);
+		return true;
+	} finally {
+		endProducerOperation();
+	}
+}
+
+/**
+ * Enqueue an editor track's prep (proxy + waveform). Deduped per output so
+ * every editor open of a not-yet-prepared take doesn't stack jobs; a failed
+ * one is retried at most once a minute.
+ */
+export async function enqueueEditorPrepare(outputId: string): Promise<boolean> {
+	if (!isQueueConfigured()) return false;
+	beginProducerOperation();
+	try {
+		const queue = getEditorPrepareQueue();
+		const jobId = safeJobId("editor-prepare", outputId);
+		const existing = await clearFinishedJob(queue, jobId, 60_000);
+		if (existing !== "clear") return true;
+		await queue.add(
+			"editor-prepare",
+			{ outputId },
+			{ jobId, ...DEFAULT_JOB_OPTS },
+		);
+		await wakeWorker(QUEUE_ROLES[EDITOR_PREPARE_QUEUE]);
+		return true;
+	} finally {
+		endProducerOperation();
+	}
+}
+
+/** Enqueue an export render. One job per EditExport row. */
+export async function enqueueExport(exportId: string): Promise<boolean> {
+	if (!isQueueConfigured()) return false;
+	beginProducerOperation();
+	try {
+		const queue = getExportQueue();
+		const jobId = safeJobId("export", exportId);
+		await clearFinishedJob(queue, jobId);
+		await queue.add(
+			"export",
+			{ exportId },
+			{
+				jobId,
+				...DEFAULT_JOB_OPTS,
+				// A render is long; a retry restarts it, so keep retries few.
+				attempts: 2,
+			},
+		);
+		await wakeWorker(QUEUE_ROLES[EXPORT_QUEUE]);
+		return true;
+	} finally {
+		endProducerOperation();
+	}
+}
+
+/** Drop an export that hasn't started yet. A running one stops itself (the
+ *  renderer checks for cancellation between chunks). */
+export async function removeQueuedExport(exportId: string): Promise<void> {
+	if (!isQueueConfigured()) return;
+	beginProducerOperation();
+	try {
+		const job = await getExportQueue().getJob(safeJobId("export", exportId));
+		if (!job) return;
+		const state = await job.getState();
+		if (state === "waiting" || state === "delayed" || state === "prioritized") {
+			await job.remove().catch(() => undefined);
+		}
+	} finally {
+		endProducerOperation();
+	}
+}
+
+/** Enqueue one track's transcription. Deduped per Transcript row. */
+export async function enqueueTranscribe(
+	transcriptId: string,
+): Promise<boolean> {
+	if (!isQueueConfigured()) return false;
+	beginProducerOperation();
+	try {
+		const queue = getTranscribeQueue();
+		const jobId = safeJobId("transcribe", transcriptId);
+		await clearFinishedJob(queue, jobId);
+		await queue.add(
+			"transcribe",
+			{ transcriptId },
+			{ jobId, ...DEFAULT_JOB_OPTS },
+		);
+		await wakeWorker(QUEUE_ROLES[TRANSCRIBE_QUEUE]);
 		return true;
 	} finally {
 		endProducerOperation();

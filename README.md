@@ -33,7 +33,7 @@
 - **Cheaper than SaaS** - no per-seat fees, pay only for the infra you use
 - **Use it for free** - connect your own LiveKit and storage in settings to unlock unlimited, watermark-free recording at no cost beyond your own usage
 - **Open source & self-hostable** - MIT licensed, no vendor lock-in
-- **Editor** - coming soon
+- **Editor** (Pro and self-host) - edit takes in the browser: text-based editing from a transcript, filler-word and pause removal, captions, scenes and layouts (grid, solo, screen share), smart speaker layouts, 16:9 / 1:1 / 9:16, and server-rendered MP4 export
 
 ---
 
@@ -52,7 +52,9 @@ flowchart LR
     API -.->|wake| FW
     API -.->|wake| GW
     R -->|finalize queue| FW[core · Finalize Worker]
-    R -->|transcode + other queues| GW[core · General Worker]
+    R -->|transcode, editor-prepare + other queues| GW[core · General Worker]
+    R -->|export queue| EW[core · Export Worker]
+    EW <-->|read masters / write edited MP4| R2
     FW <-->|read segments / write master| R2
     GW <-->|read master / write exports| R2
     FW --> DB
@@ -64,31 +66,37 @@ flowchart LR
 | **Web** | [`web/`](web) | React 19 + Vite SPA served from a Cloudflare Worker (`web/worker`), which also rewrites OG tags for meeting invite links. Recording UI, meeting rooms, screen recorder, dashboard, calendar, projects, share pages. |
 | **API** | [`core/`](core) (`src/index.ts`) | Express + Socket.IO server: auth, spaces, recording sessions, LiveKit tokens, comments, search, billing, self-host keys, presigned downloads, an admin API at `/admin/v1`, and background maintenance (recovers stuck finalizes and abandoned sessions, meters usage, applies retention) on a timer. |
 | **Finalize worker** | [`core/`](core) (`src/worker.ts --role=finalize`) | BullMQ consumer for the `finalize` queue: stitches uploaded chunks into each recording's master with `ffmpeg`, **off** the API. |
-| **General worker** | [`core/`](core) (`src/worker.ts --role=general`) | BullMQ consumer for every other queue (on-demand transcodes today), so exports never delay a finalize. |
+| **General worker** | [`core/`](core) (`src/worker.ts --role=general`) | BullMQ consumer for every other queue: on-demand transcodes and editor prep (720p preview proxies + waveforms), so they never delay a finalize. |
+| **Export worker** | [`core/`](core) (`src/worker.ts --role=export`) | Renders editor exports: the edit's cuts, scenes and layouts drawn onto the masters with `ffmpeg`, in parallel chunks, then uploaded as one MP4. |
 
 > All `core` processes share the Prisma schema, queue definitions, and services, so they're the **same build, different entrypoints** - no separate repo needed. Scale workers horizontally by running more instances.
 
 ### Worker roles
 
-In production the worker runs as two services so finalization never waits
-behind other media work:
+In production the worker runs as three services so finalization and long
+editor exports never wait behind other media work:
 
 | Role | Start command | Dev command | Env file | Queues |
 |------|---------------|-------------|----------|--------|
 | `finalize` | `pnpm worker:finalize` | `pnpm worker:finalize:dev` | `.env.production-finalize-worker` | `finalize` |
-| `general` | `pnpm worker:general` | `pnpm worker:general:dev` | `.env.production-general-worker` | everything else (`transcode` today) |
+| `general` | `pnpm worker:general` | `pnpm worker:general:dev` | `.env.production-general-worker` | everything else (`transcode`, `editor-prepare`, `transcribe`) |
+| `export` | `pnpm worker:export` | `pnpm worker:export:dev` | `.env.production-export-worker` | `export` (editor renders) |
 
 The role comes from `--role=<role>` or `WORKER_ROLE`. With no role, one worker
 consumes every queue (`pnpm worker` / `pnpm worker:dev`, handy for local dev).
 New queues belong to the `general` role: register them in `QUEUE_ROLES`
 (`src/lib/queue.ts`) and `QUEUE_DEFINITIONS` (`src/worker.ts`).
 
+Until the `export` service is deployed, set `EXPORT_ON_GENERAL_WORKER=true` on
+the API **and** the general worker to render exports there instead. Export
+instances want more CPU (8+ vCPU); see `.env.example-export-worker`.
+
 ### Wake-on-demand worker
 
 The workers can run in Railway Serverless mode instead of holding Redis
 connections open all month. Set `WORKER_SERVERLESS=true` on each worker, set the
 same `WORKER_WAKE_SECRET` on the API and workers, and set
-`FINALIZE_WORKER_WAKE_URL` / `GENERAL_WORKER_WAKE_URL` on the API to each worker's
+`FINALIZE_WORKER_WAKE_URL` / `GENERAL_WORKER_WAKE_URL` / `EXPORT_WORKER_WAKE_URL` on the API to each worker's
 Railway private URL (`WORKER_WAKE_URL` is the fallback for a single all-queue
 worker). After each enqueue the API wakes the worker that owns that queue; once
 its queues are empty, the worker closes Redis and database connections so

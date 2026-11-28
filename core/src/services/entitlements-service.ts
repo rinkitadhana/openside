@@ -50,6 +50,8 @@ export interface Entitlements {
 	/** Max concurrent participants (incl. host) allowed in a Space the user hosts
 	 *  (null = unlimited, bounded only by the LiveKit room cap). */
 	maxParticipants: number | null;
+	/** The in-browser editor and its server-rendered exports. */
+	editor: boolean;
 }
 
 // DO NOT relax the PRO cap, the backup-off default, or the 30-day retention -
@@ -119,6 +121,7 @@ function buildEntitlements(
 			maxUploadBytes: SELFHOST_MAX_UPLOAD_BYTES,
 			retentionHours: null,
 			maxParticipants: null,
+			editor: true,
 		};
 	}
 
@@ -138,6 +141,7 @@ function buildEntitlements(
 			maxUploadBytes: PRO_MAX_UPLOAD_BYTES,
 			retentionHours: PRO_RETENTION_HOURS,
 			maxParticipants: PRO_MAX_PARTICIPANTS,
+			editor: true,
 		};
 	}
 
@@ -156,6 +160,8 @@ function buildEntitlements(
 		maxUploadBytes: 0,
 		retentionHours: DEMO_RETENTION_HOURS,
 		maxParticipants: DEMO_MAX_PARTICIPANTS,
+		// Exports render on our workers; free plans don't get the editor.
+		editor: false,
 	};
 }
 
@@ -256,4 +262,26 @@ export async function sessionNeedsWatermark(owner: {
 	selfHosted?: boolean | null;
 }): Promise<boolean> {
 	return (await sessionOutputLimits(owner)).watermark;
+}
+
+/**
+ * Whether a take may be opened in the editor: the space host's plan on the
+ * infra the take ran on (Pro, or self-host keys). Fails closed.
+ */
+export async function sessionEditorAllowed(owner: {
+	spaceId: string | null;
+	selfHosted?: boolean | null;
+}): Promise<boolean> {
+	try {
+		if (!owner.spaceId) return false;
+		const space = await prisma.space.findUnique({
+			where: { id: owner.spaceId },
+			select: { hostId: true },
+		});
+		if (!space) return false;
+		return (await getEntitlements(space.hostId, owner.selfHosted)).editor;
+	} catch (error) {
+		console.error("[Entitlements] editor lookup failed:", error);
+		return false;
+	}
 }

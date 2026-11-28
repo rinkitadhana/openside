@@ -97,6 +97,10 @@ model SelfHostConfig {
   r2SecretAccessKey String // encrypted
   r2Bucket          String
 
+  // Optional: transcribes recordings made on their keys (editor transcript,
+  // Whisper on Groq).
+  groqApiKey        String? // encrypted
+
   lastValidatedAt DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -256,11 +260,17 @@ model RecordingSession {
   // retention. Null = legacy (resolved from the owner's current setting, with a
   // read fallback to the other bucket).
   selfHosted              Boolean?
+  // Deprecated: the editor's first save format, copied into Edit by the
+  // 20261128120000 migration. Kept only so that migration stays reversible.
+  editState               Json?
+  editUpdatedAt           DateTime?
   createdAt               DateTime               @default(now())
 
   participantRecordings ParticipantRecording[]
   finalOutputs          FinalOutput[]
   comments              RecordingComment[]
+  edits                 Edit[]
+  transcripts           Transcript[]
 
   @@index([userId])
   @@index([source])
@@ -494,6 +504,97 @@ enum FinalOutputVariant {
 }
 
 enum OutputStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+}
+
+/// An editor document for a SPACE take. `main` is the full episode edit; later
+/// `clip` edits (short highlights) live beside it. `state` is the edit JSON
+/// validated by services/editor-service.ts (parseEditState).
+model Edit {
+  id                 String           @id @default(cuid())
+  recordingSessionId String
+  recordingSession   RecordingSession @relation(fields: [recordingSessionId], references: [id], onDelete: Cascade)
+  kind               String           @default("main") // main | clip
+  name               String
+  state              Json
+  // Bumped on every save; a save sent with an older version is rejected so two
+  // open tabs can't silently overwrite each other.
+  version            Int              @default(1)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  exports EditExport[]
+
+  @@index([recordingSessionId, kind])
+}
+
+/// One rendered file of an Edit. The render runs on the export worker; the
+/// editor polls `status` / `progress`.
+model EditExport {
+  id         String       @id @default(cuid())
+  editId     String
+  edit       Edit         @relation(fields: [editId], references: [id], onDelete: Cascade)
+  // 720 | 1080 | 2160 - short side of the output frame.
+  quality    Int
+  // The edit as it was when Export was pressed: later edits don't change a
+  // render already in flight.
+  editVersion Int
+  state       Json?
+  normalizeAudio Boolean  @default(true)
+  watermark  Boolean      @default(false)
+  status     ExportStatus @default(QUEUED)
+  progress   Float        @default(0)
+  outputKey  String?
+  width      Int?
+  height     Int?
+  durationMs Int?
+  fileSize   BigInt?
+  error      String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([editId, createdAt])
+  @@index([status])
+}
+
+enum ExportStatus {
+  QUEUED
+  RENDERING
+  READY
+  FAILED
+  CANCELED
+}
+
+/// Word-level transcript of one track (the FinalOutput the editor plays),
+/// made on demand from the editor (Whisper on Groq). The words live in R2 as
+/// gzipped JSON.
+model Transcript {
+  id                 String           @id @default(cuid())
+  recordingSessionId String
+  recordingSession   RecordingSession @relation(fields: [recordingSessionId], references: [id], onDelete: Cascade)
+  outputId           String           @unique
+  // The master the words were made from: a re-finalized track (new master)
+  // makes this transcript stale.
+  sourceKey          String
+  provider           String
+  model              String?
+  language           String?
+  status             TranscriptStatus @default(QUEUED)
+  wordsKey           String?
+  wordCount          Int?
+  error              String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@index([recordingSessionId])
+}
+
+enum TranscriptStatus {
   QUEUED
   PROCESSING
   READY
