@@ -43,6 +43,7 @@ import {
   useDeleteSelfHostConfig,
   useSaveSelfHostConfig,
   useSelfHostConfig,
+  useSetGroqKey,
   useToggleSelfHost,
   useUsage,
   type SelfHostConfigInput,
@@ -671,6 +672,114 @@ const PlanBillingSection = ({
 
 // SELF-HOST -------------------------------------------------------------------
 
+/** Optional Groq key: transcribes (Whisper, in the editor) recordings made on
+ *  the user's own servers - their key, their bill. */
+const GroqKeyCard = ({ saved }: { saved: string | null }) => {
+  const setKey = useSetGroqKey();
+  const [value, setValue] = useState("");
+  const [editing, setEditing] = useState(false);
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    setKey.mutate(value, {
+      onSuccess: () => {
+        toast.success("Groq key saved - transcripts will use it.");
+        setValue("");
+        setEditing(false);
+      },
+      onError: (error) =>
+        toast.error(
+          isAxiosError(error) && error.response?.data?.message
+            ? (error.response.data.message as string)
+            : "Failed to save the Groq key.",
+          8000,
+        ),
+    });
+  };
+
+  return (
+    <div className="rounded-xl border border-border/50 bg-primary p-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-medium text-foreground">
+            Transcription (optional)
+          </h3>
+          <p className="mt-0.5 max-w-md text-xs leading-5 text-fg-subtle">
+            A Groq key lets the editor transcribe (Whisper) recordings made on
+            your servers, for text editing and captions.
+          </p>
+        </div>
+        <a
+          href="https://console.groq.com/keys"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-muted px-2.5 text-xs font-medium text-foreground transition-opacity hover:opacity-80"
+        >
+          Open Groq
+          <ArrowUpRight size={13} />
+        </a>
+      </div>
+      {saved && !editing ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <span className="font-mono text-sm text-foreground">{saved}</span>
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className="h-8 cursor-pointer rounded-lg bg-muted px-3 text-xs font-medium text-foreground transition-opacity hover:opacity-80"
+          >
+            Replace
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setKey.mutate(null, {
+                onSuccess: () => toast.success("Groq key removed."),
+                onError: () => toast.error("Couldn't remove the key."),
+              })
+            }
+            disabled={setKey.isPending}
+            className="h-8 cursor-pointer rounded-lg bg-danger/10 px-3 text-xs font-medium text-danger transition-colors hover:bg-danger/15 disabled:opacity-50"
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={save} className="mt-4 flex flex-wrap gap-2">
+          <input
+            type="password"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            placeholder="Groq API key (gsk_…)"
+            required
+            autoComplete="off"
+            spellCheck={false}
+            className="h-9 min-w-0 flex-1 rounded-lg border border-border/50 bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-fg-faint focus:border-fg-faint"
+          />
+          <button
+            type="submit"
+            disabled={setKey.isPending}
+            className="h-9 cursor-pointer rounded-lg bg-brand px-4 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {setKey.isPending ? "Checking…" : "Save key"}
+          </button>
+          {saved && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setValue("");
+              }}
+              className="h-9 cursor-pointer rounded-lg bg-muted px-4 text-sm font-medium text-foreground transition-opacity hover:opacity-80"
+            >
+              Cancel
+            </button>
+          )}
+        </form>
+      )}
+    </div>
+  );
+};
+
 const SelfHostSection = () => {
   const { data: usage } = useUsage();
   const { data: selfHost, isLoading: selfHostLoading } = useSelfHostConfig();
@@ -943,6 +1052,8 @@ const SelfHostSection = () => {
               </form>
             )}
           </div>
+
+          {selfHost && <GroqKeyCard saved={selfHost.groqApiKey} />}
         </>
       )}
     </div>

@@ -28,6 +28,7 @@ const DashboardSettingsPage = lazy(
 );
 const ScreenRecorderPage = lazy(() => import("@/pages/ScreenRecorderPage"));
 const SharedRecordingPage = lazy(() => import("@/pages/SharedRecordingPage"));
+const EditorPage = lazy(() => import("@/pages/EditorPage"));
 const MeetingEndedPage = lazy(() => import("@/pages/MeetingEndedPage"));
 const RoomPage = lazy(() => import("@/pages/RoomPage"));
 const SocketProvider = lazy(() =>
@@ -106,6 +107,14 @@ const App = () => {
             <DashboardWrapper>
               <DashboardSettingsPage />
             </DashboardWrapper>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/dashboard/editor/:sessionId"
+        element={
+          <ProtectedRoute>
+            <EditorPage />
           </ProtectedRoute>
         }
       />
