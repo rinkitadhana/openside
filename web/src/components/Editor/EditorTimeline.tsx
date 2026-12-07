@@ -139,16 +139,42 @@ type Drag =
       ms: number;
     };
 
+const CompactTimeline = ({
+  durationMs,
+  playback,
+}: {
+  durationMs: number;
+  playback: Playback;
+}) => {
+  const currentMs = usePlayhead((state) => state.currentMs);
+  return (
+    <div className="flex h-9 items-center border-t border-border bg-background px-4">
+      <input
+        type="range"
+        aria-label="Timeline playhead"
+        aria-valuetext={formatTime(currentMs)}
+        min={0}
+        max={durationMs}
+        value={Math.round(currentMs)}
+        onChange={(event) => playback.seek(event.currentTarget.valueAsNumber)}
+        className="w-full cursor-pointer accent-brand"
+      />
+    </div>
+  );
+};
+
 const EditorTimeline = ({
   sessionId,
   tracks,
   durationMs,
   playback,
+  collapsed,
 }: {
   sessionId: string;
   tracks: EditorTrack[];
   durationMs: number;
   playback: Playback;
+  collapsed: boolean;
 }) => {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -171,6 +197,7 @@ const EditorTimeline = ({
     const scroller = scrollerRef.current;
     if (!canvas || !scroller) return;
     const width = scroller.clientWidth;
+    if (!width) return;
     const dpr = window.devicePixelRatio || 1;
     if (canvas.width !== Math.round(width * dpr)) {
       canvas.width = Math.round(width * dpr);
@@ -654,45 +681,56 @@ const EditorTimeline = ({
   }, []);
 
   return (
-    <div className="flex max-h-[40vh] shrink-0 overflow-y-auto border-t border-border bg-background">
+    <div id="editor-timeline" className="min-h-0 shrink-0">
       {tracks.map((track) => (
         <PeaksLoader key={track.id} sessionId={sessionId} trackId={track.id} />
       ))}
+      {collapsed && (
+        <CompactTimeline durationMs={durationMs} playback={playback} />
+      )}
       <div
-        className="shrink-0 border-r border-border bg-primary"
-        style={{ width: HEADER_W }}
+        hidden={collapsed}
+        className="max-h-[40vh] overflow-x-hidden overflow-y-auto border-t border-border bg-background not-hidden:flex"
       >
-        <div className="border-b border-border" style={{ height: RULER_H }} />
         <div
-          className="flex items-center gap-2 border-b border-border px-3 text-[11px] font-medium text-fg-subtle"
-          style={{ height: SCENES_H }}
+          className="shrink-0 border-r border-border bg-primary"
+          style={{ width: HEADER_W }}
         >
-          <FiLayout className="size-3.5" />
-          Scenes
+          <div className="border-b border-border" style={{ height: RULER_H }} />
+          <div
+            className="flex items-center gap-2 border-b border-border px-3 text-[11px] font-medium text-fg-subtle"
+            style={{ height: SCENES_H }}
+          >
+            <FiLayout className="size-3.5" />
+            Scenes
+          </div>
+          {tracks.map((track) => (
+            <TrackHeader key={track.id} track={track} />
+          ))}
         </div>
-        {tracks.map((track) => (
-          <TrackHeader key={track.id} track={track} />
-        ))}
-      </div>
-      <div className="relative min-w-0 flex-1" style={{ height: height + 12 }}>
         <div
-          ref={scrollerRef}
-          onScroll={invalidate}
-          className="absolute inset-0 overflow-x-auto overflow-y-hidden"
+          className="relative min-w-0 flex-1"
+          style={{ height: height + 12 }}
         >
-          <div style={{ width: totalWidth, height: 1 }} />
+          <div
+            ref={scrollerRef}
+            onScroll={invalidate}
+            className="absolute inset-0 overflow-x-auto overflow-y-hidden"
+          >
+            <div style={{ width: totalWidth, height: 1 }} />
+          </div>
+          <canvas
+            ref={canvasRef}
+            className="absolute left-0 top-0 touch-none"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={() => {
+              drag.current = null;
+              invalidate();
+            }}
+          />
         </div>
-        <canvas
-          ref={canvasRef}
-          className="absolute left-0 top-0 touch-none"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={() => {
-            drag.current = null;
-            invalidate();
-          }}
-        />
       </div>
     </div>
   );

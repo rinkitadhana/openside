@@ -793,9 +793,9 @@ const EditorPanels = ({
   const active = PANELS.find((p) => p.id === panel);
 
   return (
-    <div className="flex min-h-0 shrink-0 border-l border-border">
+    <div className="relative z-20 flex min-h-0 shrink-0 border-t border-border lg:z-auto lg:border-l lg:border-t-0">
       {active && (
-        <div className="flex w-72 min-h-0 flex-col border-r border-border bg-background">
+        <div className="absolute inset-x-0 bottom-full flex max-h-[44dvh] min-h-0 flex-col border-y border-border bg-background lg:static lg:max-h-none lg:w-72 lg:border-y-0 lg:border-r">
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-4">
             <h2 className="text-sm font-semibold text-foreground">
               {active.label}
@@ -820,11 +820,15 @@ const EditorPanels = ({
           </div>
         </div>
       )}
-      <nav className="flex w-16 shrink-0 flex-col items-center gap-1 bg-primary py-2">
+      <nav
+        aria-label="Editor tools"
+        className="flex w-full shrink-0 items-center justify-center gap-1 overflow-x-auto bg-primary lg:w-16 lg:flex-col lg:justify-start lg:py-2"
+      >
         {PANELS.map((p) => (
           <button
             key={p.id}
             type="button"
+            aria-pressed={panel === p.id}
             onClick={() => setPanel(panel === p.id ? null : p.id)}
             className={cn(
               "flex w-14 flex-col items-center gap-1 rounded-lg py-2 text-[10px] font-medium transition-colors cursor-pointer",

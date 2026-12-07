@@ -278,7 +278,7 @@ const TranscriptPanel = ({
   };
 
   return (
-    <div className="flex w-[340px] min-h-0 shrink-0 flex-col border-r border-border bg-background">
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
         <FiFileText className="size-4 text-fg-subtle" />
         <h2 className="text-sm font-semibold text-foreground">Transcript</h2>

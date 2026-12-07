@@ -204,7 +204,7 @@ const noSelection = {
 
 export const useEditorView = create<ViewStore>()((set) => ({
   ...noSelection,
-  panel: "layout",
+  panel: null,
   pxPerSec: 20,
   setSelection: (selection) => set({ ...noSelection, selection }),
   setSelectedCut: (selectedCutId) => set({ ...noSelection, selectedCutId }),

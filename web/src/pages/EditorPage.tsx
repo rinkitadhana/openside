@@ -40,6 +40,7 @@ import {
   usePlayhead,
 } from "@/components/Editor/usePlayback";
 import PageTitle from "@/components/shared/PageTitle";
+import { useCommentsRailResizer } from "@/components/shared/CommentsRailResizer";
 import { cn } from "@/lib/utils";
 
 const SaveBadge = ({ status }: { status: SaveStatus }) => {
@@ -120,7 +121,8 @@ function useShortcuts(
 ) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (e.defaultPrevented || isTyping(e.target)) return;
+      if (e.key === " " && e.target instanceof HTMLButtonElement) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const view = useEditorView.getState();
@@ -199,6 +201,15 @@ const Editor = ({ project }: { project: EditorProject }) => {
   const { status, flush } = useAutosave(project.sessionId, ready);
   const transcript = useTranscriptSync(project.sessionId, project.tracks);
   const [transcriptOpen, setTranscriptOpen] = useState(true);
+  const [timelineOpen, setTimelineOpen] = useState(true);
+  const transcriptRail = useCommentsRailResizer({
+    storageKey: "openside:editor-transcript-width",
+    label: "Resize transcript",
+    side: "left",
+    defaultWidth: 340,
+    minWidth: 240,
+    maxWidth: 560,
+  });
   const playback = usePlayback(project.tracks, project.durationMs);
 
   // Play the light 720p proxies once the worker has made them; until then
@@ -254,7 +265,7 @@ const Editor = ({ project }: { project: EditorProject }) => {
   if (!ready) return null;
 
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground">
+    <div className="flex h-dvh min-w-0 flex-col overflow-x-clip bg-background text-foreground">
       <PageTitle title={`Edit · ${project.title}`} />
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
         <Link
@@ -283,9 +294,10 @@ const Editor = ({ project }: { project: EditorProject }) => {
                 : "text-fg-muted hover:bg-muted hover:text-foreground",
             )}
             aria-pressed={transcriptOpen}
+            aria-label="Transcript"
           >
             <FiFileText className="size-3.5" />
-            Transcript
+            <span className="hidden sm:inline">Transcript</span>
           </button>
           <AspectSwitch />
           <ExportPanel
@@ -296,13 +308,24 @@ const Editor = ({ project }: { project: EditorProject }) => {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div
+        className="relative flex min-h-0 flex-1 flex-col lg:flex-row"
+        style={transcriptRail.gridStyle}
+      >
         {transcriptOpen && (
-          <TranscriptPanel
-            tracks={project.tracks}
-            playback={playback}
-            transcript={transcript}
-          />
+          <>
+            <section
+              aria-label="Transcript"
+              className="order-2 h-[32%] min-h-0 shrink-0 border-t border-border lg:order-none lg:h-auto lg:w-[min(var(--comments-rail-width),40%)] lg:border-r lg:border-t-0"
+            >
+              <TranscriptPanel
+                tracks={project.tracks}
+                playback={playback}
+                transcript={transcript}
+              />
+            </section>
+            {transcriptRail.handle}
+          </>
         )}
         <div className="flex min-w-0 flex-1 flex-col bg-primary/40">
           <EditorCanvas
@@ -319,12 +342,15 @@ const Editor = ({ project }: { project: EditorProject }) => {
         playback={playback}
         onSplit={onSplit}
         onDelete={onDelete}
+        timelineOpen={timelineOpen}
+        onToggleTimeline={() => setTimelineOpen((open) => !open)}
       />
       <EditorTimeline
         sessionId={project.sessionId}
         tracks={project.tracks}
         durationMs={project.durationMs}
         playback={playback}
+        collapsed={!timelineOpen}
       />
     </div>
   );

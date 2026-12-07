@@ -1,5 +1,7 @@
 import {
   FiColumns,
+  FiChevronDown,
+  FiChevronUp,
   FiCornerUpLeft,
   FiCornerUpRight,
   FiPause,
@@ -41,11 +43,15 @@ const EditorToolbar = ({
   playback,
   onSplit,
   onDelete,
+  timelineOpen,
+  onToggleTimeline,
 }: {
   durationMs: number;
   playback: Playback;
   onSplit: () => void;
   onDelete: () => void;
+  timelineOpen: boolean;
+  onToggleTimeline: () => void;
 }) => {
   const playing = usePlayhead((s) => s.playing);
   const selection = useEditorView((s) => s.selection);
@@ -59,7 +65,7 @@ const EditorToolbar = ({
   const canCut = !!selection || !!selectedSegment;
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-t border-border bg-primary px-3">
+    <div className="flex h-12 shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-t border-border bg-primary px-3">
       <button
         type="button"
         className={btn}
@@ -176,6 +182,21 @@ const EditorToolbar = ({
           title="Zoom in (+)"
         >
           <FiZoomIn className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          className={btn}
+          onClick={onToggleTimeline}
+          aria-expanded={timelineOpen}
+          aria-controls="editor-timeline"
+          aria-label={timelineOpen ? "Collapse timeline" : "Expand timeline"}
+          title={timelineOpen ? "Collapse timeline" : "Expand timeline"}
+        >
+          {timelineOpen ? (
+            <FiChevronDown className="size-4" />
+          ) : (
+            <FiChevronUp className="size-4" />
+          )}
         </button>
       </div>
     </div>

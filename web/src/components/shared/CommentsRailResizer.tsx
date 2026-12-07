@@ -10,6 +10,7 @@ interface RailOptions {
   defaultWidth?: number;
   minWidth?: number;
   maxWidth?: number;
+  side?: "left" | "right";
 }
 
 /**
@@ -27,10 +28,15 @@ export const useCommentsRailResizer = ({
   defaultWidth = 380,
   minWidth = 300,
   maxWidth = 640,
+  side = "right",
 }: RailOptions = {}) => {
   const clamp = (next: number, containerWidth?: number) => {
     const max = containerWidth
-      ? Math.min(maxWidth, containerWidth - MIN_VIDEO_WIDTH)
+      ? Math.min(
+          maxWidth,
+          containerWidth - MIN_VIDEO_WIDTH,
+          side === "left" ? containerWidth * 0.4 : maxWidth,
+        )
       : maxWidth;
     return Math.round(Math.max(minWidth, Math.min(next, max)));
   };
@@ -69,7 +75,11 @@ export const useCommentsRailResizer = ({
       aria-valuemax={maxWidth}
       tabIndex={0}
       title="Drag to resize · double-click to reset"
-      style={{ right: width }}
+      style={
+        side === "left"
+          ? { left: "min(var(--comments-rail-width), 40%)" }
+          : { right: width }
+      }
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
@@ -82,11 +92,13 @@ export const useCommentsRailResizer = ({
         const grid = handleRef.current?.parentElement;
         if (!grid) return;
         const rect = grid.getBoundingClientRect();
-        setWidth(clamp(rect.right - event.clientX, rect.width));
+        const next =
+          side === "left"
+            ? event.clientX - rect.left
+            : rect.right - event.clientX;
+        setWidth(clamp(next, rect.width));
       }}
-      onPointerUp={(event) => {
-        if (!dragging) return;
-        event.currentTarget.releasePointerCapture(event.pointerId);
+      onLostPointerCapture={() => {
         setDragging(false);
         document.body.style.userSelect = "";
         save(width);
@@ -99,20 +111,23 @@ export const useCommentsRailResizer = ({
         const step = event.shiftKey ? 48 : 16;
         const grid = handleRef.current?.parentElement;
         const containerWidth = grid?.getBoundingClientRect().width;
-        // Left widens the rail (its edge moves left), right narrows it.
         const delta =
           event.key === "ArrowLeft"
-            ? step
+            ? -step
             : event.key === "ArrowRight"
-              ? -step
+              ? step
               : 0;
         if (!delta) return;
-        const next = clamp(width + delta, containerWidth);
+        const next = clamp(
+          width + (side === "left" ? delta : -delta),
+          containerWidth,
+        );
         event.preventDefault();
+        event.stopPropagation();
         setWidth(next);
         save(next);
       }}
-      className="group absolute inset-y-0 z-10 hidden w-4 translate-x-1/2 cursor-col-resize items-center justify-center outline-none lg:flex"
+      className={`group absolute inset-y-0 z-10 hidden w-4 cursor-col-resize touch-none items-center justify-center outline-none focus-visible:bg-muted lg:flex ${side === "left" ? "-translate-x-1/2" : "translate-x-1/2"}`}
     >
       {/* A small pill centred on the divider - looks the same at rest, on
           hover and while dragging. The divider is the video column's 1px
