@@ -21,6 +21,7 @@ import { prisma } from "../db/index.ts";
 import { ffmpegPath, withThreadLimit } from "../lib/ffmpeg-path.ts";
 import { runFfmpeg } from "../lib/ffmpeg-run.ts";
 import { enqueueEditorPrepare, isQueueConfigured } from "../lib/queue.ts";
+import { probeMedia } from "../lib/video-geometry.ts";
 import { sessionEditorAllowed } from "./entitlements-service.ts";
 import {
 	loadScreenEditorTracks,
@@ -152,16 +153,15 @@ export async function prepareEditorTrack(outputId: string): Promise<void> {
 		const masterUrl = await presignGet(output.masterKey, {
 			expiresInSeconds: 6 * 60 * 60,
 		});
+		const probe = screenTrack
+			? await probeMedia(masterUrl).catch(() => null)
+			: null;
+		const hasAudio = probe?.hasVideo ? probe.hasAudio : !!output.hasAudio;
 		let peaksSource = masterUrl;
 
 		if (output.hasVideo && !hasProxy) {
 			const proxyPath = path.join(dir, "proxy.mp4");
-			await buildProxy(
-				masterUrl,
-				proxyPath,
-				output.fps ?? 30,
-				!!output.hasAudio,
-			);
+			await buildProxy(masterUrl, proxyPath, output.fps ?? 30, hasAudio);
 			await putFileObject(keys.proxyKey, proxyPath, "video/mp4");
 			// The proxy's audio is the master's, on the same timeline - read the
 			// waveform from the local file instead of streaming the master again.
@@ -177,7 +177,7 @@ export async function prepareEditorTrack(outputId: string): Promise<void> {
 
 		if (!hasPeaks) {
 			const peaksPath = path.join(dir, "peaks.bin");
-			const bytes = output.hasAudio
+			const bytes = hasAudio
 				? await computePeaks(peaksSource)
 				: Buffer.alloc(0);
 			await writeFile(peaksPath, bytes);

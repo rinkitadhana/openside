@@ -20,7 +20,6 @@ const SCENES_H = 30;
 const ROW_H = 56;
 const MEDIA_ROW_H = 28;
 const ROWS_TOP = RULER_H + SCENES_H;
-const HEADER_W = 200;
 const DRAG_THRESHOLD_PX = 4;
 const SNAP_PX = 6;
 const BOUNDARY_GRAB_PX = 5;
@@ -819,12 +818,12 @@ const EditorTimeline = ({
       )}
       <div
         hidden={collapsed}
-        className="max-h-[40vh] overflow-x-hidden overflow-y-auto border-t border-border bg-background not-hidden:flex"
+        className={cn(
+          "max-h-[40vh] overflow-x-hidden overflow-y-auto border-t border-border bg-background",
+          collapsed ? "hidden" : "flex",
+        )}
       >
-        <div
-          className="shrink-0 border-r border-border bg-primary"
-          style={{ width: HEADER_W }}
-        >
+        <div className="w-28 shrink-0 border-r border-border bg-primary sm:w-[200px]">
           <div className="border-b border-border" style={{ height: RULER_H }} />
           <div
             className="flex items-center gap-2 border-b border-border px-3 text-[11px] font-medium text-fg-subtle"

@@ -439,6 +439,7 @@ async function resolveInputs(
 					: url;
 			let width = track.width ?? 0;
 			let height = track.height ?? 0;
+			let hasAudio = track.hasAudio;
 			if (track.hasVideo) {
 				// The stored size can lag a re-encode; the file header can't.
 				const probe = await probeMedia(url).catch(() => null);
@@ -446,8 +447,15 @@ async function resolveInputs(
 					width = probe.size.width;
 					height = probe.size.height;
 				}
+				if (probe?.hasVideo && audioUrl === url) hasAudio = probe.hasAudio;
 			}
-			inputs.set(track.id, { track, url, audioUrl, width, height });
+			inputs.set(track.id, {
+				track: { ...track, hasAudio },
+				url,
+				audioUrl,
+				width,
+				height,
+			});
 		}),
 	);
 	return inputs;
@@ -1240,7 +1248,9 @@ export async function renderAudio(params: {
 			"-i",
 			file,
 		);
-		filters.push(`[${i}:a]volume=${volume.toFixed(2)}[a${i}]`);
+		const cleanup =
+			edit.denoise && i < audible.length ? "afftdn=nr=10:nf=-45," : "";
+		filters.push(`[${i}:a]${cleanup}volume=${volume.toFixed(2)}[a${i}]`);
 	});
 	const mixed =
 		raws.length > 1

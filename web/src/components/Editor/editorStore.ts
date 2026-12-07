@@ -40,6 +40,7 @@ interface EditStore extends Edit {
   setCaptions: (patch: Partial<CaptionSettings>) => void;
   correctWord: (key: string, value: string) => void;
   setLayers: (layers: EditLayer[]) => void;
+  setDenoise: (denoise: boolean) => void;
 }
 
 const cleanTrack = (settings: TrackSettings): TrackSettings | null => {
@@ -65,6 +66,7 @@ export const useEditStore = create<EditStore>()(
       captions: defaultCaptions(),
       wordCorrections: {},
       layers: [],
+      denoise: false,
       load: (
         {
           cuts,
@@ -75,6 +77,7 @@ export const useEditStore = create<EditStore>()(
           captions,
           wordCorrections,
           layers,
+          denoise,
         },
         durationMs,
       ) =>
@@ -87,6 +90,7 @@ export const useEditStore = create<EditStore>()(
           captions: captions ?? defaultCaptions(),
           wordCorrections: wordCorrections ?? {},
           layers: layers ?? [],
+          denoise: denoise === true,
           durationMs,
         }),
       cutRange: (startMs, endMs) =>
@@ -169,6 +173,7 @@ export const useEditStore = create<EditStore>()(
           return { wordCorrections: { ...s.wordCorrections, [key]: text } };
         }),
       setLayers: (layers) => set({ layers }),
+      setDenoise: (denoise) => set({ denoise }),
     }),
     {
       // Only the edit is history; durationMs never changes after load.
@@ -181,6 +186,7 @@ export const useEditStore = create<EditStore>()(
         captions,
         wordCorrections,
         layers,
+        denoise,
       }) => ({
         cuts,
         splits,
@@ -190,6 +196,7 @@ export const useEditStore = create<EditStore>()(
         captions,
         wordCorrections,
         layers,
+        denoise,
       }),
       equality: (a, b) =>
         a.cuts === b.cuts &&
@@ -199,7 +206,8 @@ export const useEditStore = create<EditStore>()(
         a.canvas === b.canvas &&
         a.captions === b.captions &&
         a.wordCorrections === b.wordCorrections &&
-        a.layers === b.layers,
+        a.layers === b.layers &&
+        a.denoise === b.denoise,
       limit: 200,
     },
   ),
@@ -215,6 +223,7 @@ export const editStateOf = (s: Edit): EditState => ({
   captions: s.captions,
   wordCorrections: s.wordCorrections,
   layers: s.layers,
+  denoise: s.denoise,
 });
 
 export { sceneAt } from "./cutMath";
@@ -303,6 +312,7 @@ const editFields = (s: EditStore) => ({
   captions: s.captions,
   wordCorrections: s.wordCorrections,
   layers: s.layers,
+  denoise: s.denoise,
 });
 
 export function beginGesture() {

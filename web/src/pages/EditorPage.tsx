@@ -346,7 +346,7 @@ const Editor = ({
   return (
     <div className="flex h-dvh min-w-0 flex-col overflow-x-clip bg-background text-foreground">
       <PageTitle title={`Edit · ${project.title}`} />
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
+      <header className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border px-3 py-1 sm:flex sm:h-12 sm:gap-3 sm:py-0">
         <Link
           to={
             project.spaceId
@@ -362,7 +362,7 @@ const Editor = ({
           {project.title}
         </h1>
         <SaveBadge status={status} />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="col-span-3 flex items-center justify-end gap-2 sm:ml-auto">
           <button
             type="button"
             onClick={() => setTranscriptOpen((open) => !open)}
@@ -442,6 +442,8 @@ const Editor = ({
           durationMs={project.durationMs}
           tracks={project.tracks}
           transcript={transcript}
+          onCreateClip={onCreateClip}
+          onSeek={playback.seek}
         />
       </div>
 

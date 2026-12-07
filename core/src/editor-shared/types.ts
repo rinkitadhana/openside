@@ -79,6 +79,7 @@ export interface EditState {
 	captions: CaptionSettings;
 	wordCorrections: Record<string, string>;
 	layers: EditLayer[];
+	denoise: boolean;
 }
 
 export type LayerPosition =
@@ -143,6 +144,7 @@ export function defaultEditState(): EditState {
 		captions: defaultCaptions(),
 		wordCorrections: {},
 		layers: [],
+		denoise: false,
 	};
 }
 

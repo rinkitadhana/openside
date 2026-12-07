@@ -210,7 +210,8 @@ export function parseEditState(input: unknown): EditState | null {
 				!/^[A-Za-z0-9_-]{1,64}:\d{1,9}:\d{1,9}$/.test(key) ||
 				typeof value !== "string" ||
 				!value.trim() ||
-				value.length > 120
+				value.length > 120 ||
+				/[\r\n]/.test(value)
 			)
 				return null;
 			wordCorrections[key] = value.trim();
@@ -307,6 +308,7 @@ export function parseEditState(input: unknown): EditState | null {
 		captions,
 		wordCorrections,
 		layers,
+		denoise: raw.denoise === true,
 	};
 }
 

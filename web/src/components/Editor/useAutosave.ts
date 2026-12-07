@@ -88,7 +88,8 @@ export function useAutosave(
         state.canvas === prev.canvas &&
         state.captions === prev.captions &&
         state.wordCorrections === prev.wordCorrections &&
-        state.layers === prev.layers
+        state.layers === prev.layers &&
+        state.denoise === prev.denoise
       ) {
         return;
       }

@@ -19,6 +19,7 @@ import {
   FiZap,
 } from "react-icons/fi";
 import { useStore } from "zustand";
+import { suggestHighlights } from "@editor-shared/highlights";
 import Switch from "@/components/shared/ui/switch";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
@@ -44,7 +45,7 @@ import type {
 import { sceneLabel } from "./EditorTimeline";
 import { type TranscriptState, useTranscriptWords } from "./transcriptStore";
 import { usePlayhead } from "./usePlayback";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 // ---------------------------------------------------------------------------
 // Shared bits
@@ -647,9 +648,16 @@ const FREQUENCIES = [
 const AiPanel = ({
   tracks,
   transcript,
+  onCreateClip,
+  onSeek,
 }: {
   tracks: EditorTrack[];
   transcript: TranscriptState;
+  onCreateClip: (
+    name: string,
+    range: { startMs: number; endMs: number },
+  ) => Promise<void>;
+  onSeek: (ms: number) => void;
 }) => {
   const peaks = usePeaks((s) => s.peaks);
   const [minPauseMs, setMinPauseMs] = useState(1000);
@@ -659,6 +667,8 @@ const AiPanel = ({
   const loaded = withAudio.filter((t) => peaks[t.id]).length;
   const ready = withAudio.length > 0 && loaded === withAudio.length;
   const cams = tracks.filter((t) => t.hasVideo && !t.isScreenShare);
+  const denoise = useEditStore((state) => state.denoise);
+  const setDenoise = useEditStore((state) => state.setDenoise);
 
   const removePauses = () => {
     const edit = useEditStore.getState();
@@ -765,9 +775,98 @@ const AiPanel = ({
             : "Apply smart layouts"}
         </button>
       </Section>
+      <Section
+        title="Audio cleanup"
+        hint="Reduce steady background noise on recording tracks in the exported video."
+      >
+        <label className="flex items-center justify-between gap-2 text-xs text-foreground">
+          Reduce background noise
+          <input
+            type="checkbox"
+            checked={denoise}
+            onChange={(event) => setDenoise(event.currentTarget.checked)}
+            className="size-4 accent-brand"
+          />
+        </label>
+      </Section>
+      <Highlights
+        transcript={transcript}
+        onCreateClip={onCreateClip}
+        onSeek={onSeek}
+      />
     </>
   );
 };
+
+function Highlights({
+  transcript,
+  onCreateClip,
+  onSeek,
+}: {
+  transcript: TranscriptState;
+  onCreateClip: (
+    name: string,
+    range: { startMs: number; endMs: number },
+  ) => Promise<void>;
+  onSeek: (ms: number) => void;
+}) {
+  const words = useTranscriptWords((state) => state.words);
+  const cuts = useEditStore((state) => state.cuts);
+  const durationMs = useEditStore((state) => state.durationMs);
+  const [creating, setCreating] = useState(false);
+  const highlights = useMemo(
+    () => suggestHighlights(words, cuts, durationMs),
+    [words, cuts, durationMs],
+  );
+  return (
+    <Section
+      title="Suggested highlights"
+      hint="Find short passages in the transcript and save them as separate clips."
+    >
+      {transcript.status !== "ready" ? (
+        <NeedsTranscript transcript={transcript} />
+      ) : highlights.length === 0 ? (
+        <p className="text-xs text-fg-subtle">
+          No complete passages found in this edit.
+        </p>
+      ) : (
+        highlights.map((highlight) => (
+          <div
+            key={highlight.startMs}
+            className="space-y-2 rounded-md border border-border p-2"
+          >
+            <button
+              type="button"
+              onClick={() => onSeek(highlight.startMs)}
+              className="block text-left text-xs leading-relaxed hover:underline"
+            >
+              {highlight.name}
+              <span className="ml-1 text-fg-subtle">
+                {formatTime(highlight.endMs - highlight.startMs, false)}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={quietBtn}
+              disabled={creating}
+              onClick={async () => {
+                setCreating(true);
+                try {
+                  await onCreateClip(highlight.name, highlight);
+                } catch {
+                  toast.error("Could not create the highlight clip.");
+                  setCreating(false);
+                }
+              }}
+            >
+              Create highlight clip
+            </button>
+          </div>
+        ))
+      )}
+    </Section>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Rail + panel
@@ -787,11 +886,18 @@ const EditorPanels = ({
   durationMs,
   tracks,
   transcript,
+  onCreateClip,
+  onSeek,
 }: {
   sessionId: string;
   durationMs: number;
   tracks: EditorTrack[];
   transcript: TranscriptState;
+  onCreateClip: (
+    name: string,
+    range: { startMs: number; endMs: number },
+  ) => Promise<void>;
+  onSeek: (ms: number) => void;
 }) => {
   const panel = useEditorView((s) => s.panel);
   const setPanel = useEditorView((s) => s.setPanel);
@@ -825,7 +931,12 @@ const EditorPanels = ({
               <MediaPanel sessionId={sessionId} durationMs={durationMs} />
             )}
             {panel === "ai" && (
-              <AiPanel tracks={tracks} transcript={transcript} />
+              <AiPanel
+                tracks={tracks}
+                transcript={transcript}
+                onCreateClip={onCreateClip}
+                onSeek={onSeek}
+              />
             )}
           </div>
         </div>

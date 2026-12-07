@@ -23,7 +23,7 @@ import { useEditorView, useEditStore } from "./editorStore";
 import { type Playback, usePlayhead } from "./usePlayback";
 
 const btn =
-  "flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40 cursor-pointer";
+  "flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40 cursor-pointer";
 
 const Clock = ({ durationMs }: { durationMs: number }) => {
   const currentMs = usePlayhead((s) => s.currentMs);
@@ -86,7 +86,7 @@ const EditorToolbar = ({
       <button
         type="button"
         onClick={playback.toggle}
-        className="flex size-8 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 cursor-pointer"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 cursor-pointer"
         aria-label={playing ? "Pause" : "Play"}
         title={playing ? "Pause (Space)" : "Play (Space)"}
       >
