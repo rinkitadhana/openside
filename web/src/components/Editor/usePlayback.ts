@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { create } from "zustand";
+import { trackSourceMs } from "@editor-shared/trackClips";
 import { cutAt } from "./cutMath";
 import { useEditStore } from "./editorStore";
 import type { EditorTrack } from "./editorTypes";
@@ -13,6 +14,15 @@ export const usePlayhead = create<{ currentMs: number; playing: boolean }>()(
 const DRIFT_TOLERANCE_S = 0.25;
 /** HTMLMediaElement.HAVE_FUTURE_DATA */
 const HAVE_FUTURE_DATA = 3;
+
+function localTime(track: EditorTrack, ms: number): number | null {
+  const local = trackSourceMs(
+    track,
+    useEditStore.getState().tracks[track.id]?.clips,
+    ms,
+  );
+  return local === null ? null : local / 1000;
+}
 
 /**
  * One clock drives every track. Each media element is a follower: it plays
@@ -29,43 +39,37 @@ export function usePlayback(tracks: EditorTrack[], durationMs: number) {
   const raf = useRef<number | null>(null);
   const stalled = useRef(false);
 
-  /** Seconds into a track's file for take time `ms`; null outside the file. */
-  const localTime = (track: EditorTrack, ms: number): number | null => {
-    const local = ms - track.offsetMs;
-    if (local < 0 || local >= track.durationMs) return null;
-    return local / 1000;
-  };
-
-  const syncFollowers = useCallback((ms: number, playing: boolean) => {
-    let anyStalled = false;
-    for (const track of tracksRef.current) {
-      const el = media.current.get(track.id);
-      if (!el) continue;
-      const local = localTime(track, ms);
-      if (local === null) {
-        if (!el.paused) el.pause();
-        // Park at the nearest edge so the frame shown is sensible.
-        const edge = ms < track.offsetMs ? 0 : track.durationMs / 1000;
-        if (Math.abs(el.currentTime - edge) > DRIFT_TOLERANCE_S) {
-          el.currentTime = edge;
+  const syncFollowers = useCallback(
+    (ms: number, playing: boolean, seeking = false) => {
+      let anyStalled = false;
+      for (const track of tracksRef.current) {
+        const el = media.current.get(track.id);
+        if (!el) continue;
+        const local = localTime(track, ms);
+        if (local === null) {
+          if (!el.paused) el.pause();
+          continue;
         }
-        continue;
+        if (
+          Math.abs(el.currentTime - local) >
+          (seeking ? 0.001 : DRIFT_TOLERANCE_S)
+        ) {
+          el.currentTime = local;
+        }
+        if (playing && el.readyState < HAVE_FUTURE_DATA) anyStalled = true;
       }
-      if (Math.abs(el.currentTime - local) > DRIFT_TOLERANCE_S) {
-        el.currentTime = local;
-      }
-      if (playing && el.readyState < HAVE_FUTURE_DATA) anyStalled = true;
-    }
 
-    for (const track of tracksRef.current) {
-      const el = media.current.get(track.id);
-      if (!el || localTime(track, ms) === null) continue;
-      const shouldPlay = playing && !anyStalled;
-      if (shouldPlay && el.paused) void el.play().catch(() => undefined);
-      if (!shouldPlay && !el.paused) el.pause();
-    }
-    return anyStalled;
-  }, []);
+      for (const track of tracksRef.current) {
+        const el = media.current.get(track.id);
+        if (!el || localTime(track, ms) === null) continue;
+        const shouldPlay = playing && !anyStalled;
+        if (shouldPlay && el.paused) void el.play().catch(() => undefined);
+        if (!shouldPlay && !el.paused) el.pause();
+      }
+      return anyStalled;
+    },
+    [],
+  );
 
   // The loop re-schedules itself through a ref (a callback can't name itself).
   const tickRef = useRef<() => void>(() => undefined);
@@ -135,7 +139,7 @@ export function usePlayback(tracks: EditorTrack[], durationMs: number) {
       const clamped = Math.max(0, Math.min(durationMs, ms));
       clock.current = { baseMs: clamped, basePerf: performance.now() };
       usePlayhead.setState({ currentMs: clamped });
-      syncFollowers(clamped, usePlayhead.getState().playing);
+      syncFollowers(clamped, usePlayhead.getState().playing, true);
     },
     [durationMs, syncFollowers],
   );
@@ -170,8 +174,16 @@ export function usePlayback(tracks: EditorTrack[], durationMs: number) {
 
   useEffect(() => {
     usePlayhead.setState({ currentMs: 0, playing: false });
-    return stopLoop;
-  }, []);
+    const unsubscribe = useEditStore.subscribe((state, previous) => {
+      if (state.tracks === previous.tracks) return;
+      const { currentMs, playing } = usePlayhead.getState();
+      syncFollowers(currentMs, playing, true);
+    });
+    return () => {
+      unsubscribe();
+      stopLoop();
+    };
+  }, [syncFollowers]);
 
   // Stable identity: consumers put this in effect deps.
   return useMemo(

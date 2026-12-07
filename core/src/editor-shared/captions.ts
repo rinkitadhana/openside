@@ -1,5 +1,5 @@
 import { cutAt, toOutputMs } from "./cutMath";
-import type { AspectRatio, Cut } from "./types";
+import type { AspectRatio, Cut, LayoutTrack, TrackSettings } from "./types";
 
 /** Take time → output time, or null where the take is cut away. */
 export type TimeMapper = (takeMs: number) => number | null;
@@ -19,10 +19,15 @@ export interface CaptionWord {
 	filler: boolean;
 	/** Which speaker's track it came from. */
 	trackId: string;
+	/** Stable source identity for corrections when the word is moved. */
+	sourceKey?: string;
 }
 
 export function captionWordKey(word: CaptionWord): string {
-	return `${word.trackId}:${Math.round(word.startMs)}:${Math.round(word.endMs)}`;
+	return (
+		word.sourceKey ??
+		`${word.trackId}:${Math.round(word.startMs)}:${Math.round(word.endMs)}`
+	);
 }
 
 export function correctedWord<T extends CaptionWord>(
@@ -31,6 +36,37 @@ export function correctedWord<T extends CaptionWord>(
 ): T {
 	const text = corrections[captionWordKey(word)];
 	return text === undefined ? word : { ...word, text };
+}
+
+export function placeCaptionWords<T extends CaptionWord>(
+	words: T[],
+	tracks: LayoutTrack[],
+	settings: Record<string, TrackSettings>,
+): T[] {
+	const offsets = new Map(tracks.map((track) => [track.id, track.offsetMs]));
+	return words
+		.flatMap((word) => {
+			const clips = settings[word.trackId]?.clips;
+			const offset = offsets.get(word.trackId) ?? 0;
+			if (!clips) return [word];
+			return clips.flatMap((clip) => {
+				const start = Math.max(word.startMs - offset, clip.sourceMs);
+				const end = Math.min(
+					word.endMs - offset,
+					clip.sourceMs + clip.durationMs,
+				);
+				if (end <= start) return [];
+				return [
+					{
+						...word,
+						sourceKey: captionWordKey(word),
+						startMs: clip.startMs + start - clip.sourceMs,
+						endMs: clip.startMs + end - clip.sourceMs,
+					},
+				];
+			});
+		})
+		.sort((a, b) => a.startMs - b.startMs);
 }
 
 /** One caption on screen, in OUTPUT time (after cuts). */

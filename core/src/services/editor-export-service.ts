@@ -25,15 +25,18 @@
 
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { prisma } from "../db/index.ts";
 import {
 	CAPTION_MAX_CHARS,
 	type CaptionCue,
 	buildCaptionCues,
 	correctedWord,
+	placeCaptionWords,
 } from "../editor-shared/captions.ts";
 import { type Tile, fitRect, unitScale } from "../editor-shared/layout.ts";
 import { ASPECT_SIZE } from "../editor-shared/layout.ts";
@@ -189,7 +192,11 @@ export async function renderExport(
 		if (edit.captions.enabled) {
 			const words = await loadTakeWords(take.sessionId, take.tracks);
 			cues = buildCaptionCues(
-				words.map((word) => correctedWord(word, edit.wordCorrections)),
+				placeCaptionWords(
+					words.map((word) => correctedWord(word, edit.wordCorrections)),
+					take.tracks,
+					edit.tracks,
+				),
 				planTimeMapper(plan),
 				CAPTION_MAX_CHARS[edit.canvas.aspect],
 			);
@@ -608,7 +615,10 @@ async function renderChunk(params: {
 				h: box.h,
 			});
 
-			const seekMs = Math.max(0, startMs - input.track.offsetMs);
+			const seekMs = Math.max(
+				0,
+				startMs + (piece.trackShifts[tile.trackId] ?? -input.track.offsetMs),
+			);
 			args.push(
 				...inputFlags(input.url),
 				"-ss",
@@ -868,6 +878,76 @@ async function writeTrackAudio(
 // ---------------------------------------------------------------------------
 
 /** Envelope resolution: one value per ms. */
+async function writeEditedTrackAudio(
+	input: Input,
+	plan: RenderPlan,
+	file: string,
+	audioOffsetMs: number,
+): Promise<void> {
+	const decoded = `${file}.source`;
+	await runFfmpeg([
+		"-y",
+		"-v",
+		"error",
+		...inputFlags(input.audioUrl),
+		"-i",
+		input.audioUrl,
+		"-vn",
+		"-ac",
+		"1",
+		"-ar",
+		String(SAMPLE_RATE),
+		"-f",
+		"s16le",
+		decoded,
+	]);
+	const source = await open(decoded, "r");
+	try {
+		let outputFrames = 0;
+		const rate = SAMPLE_RATE / plan.fps;
+		async function* buffers() {
+			for (const piece of plan.pieces) {
+				const startSample = Math.round(outputFrames * rate);
+				outputFrames += piece.endFrame - piece.startFrame;
+				let remaining = Math.round(outputFrames * rate) - startSample;
+				const shift = piece.trackShifts[input.track.id];
+				let position =
+					shift === undefined
+						? null
+						: Math.round(
+								piece.startFrame * rate +
+									((shift + input.track.offsetMs - audioOffsetMs) *
+										SAMPLE_RATE) /
+										1000,
+							);
+				while (remaining > 0) {
+					const samples = Math.min(remaining, SAMPLE_RATE);
+					const block = Buffer.alloc(samples * 2);
+					if (position !== null) {
+						const padding = Math.min(samples, Math.max(0, -position));
+						const bytes = (samples - padding) * 2;
+						if (bytes > 0) {
+							await source.read(
+								block,
+								padding * 2,
+								bytes,
+								Math.max(0, position) * 2,
+							);
+						}
+						position += samples;
+					}
+					remaining -= samples;
+					yield block;
+				}
+			}
+		}
+		await pipeline(Readable.from(buffers()), createWriteStream(file));
+	} finally {
+		await source.close();
+		await rm(decoded, { force: true });
+	}
+}
+
 const ENV_RATE = 1000;
 const ENV_DECODE_RATE = 16000;
 const SYNC_WINDOW_SECONDS = 120;
@@ -1039,7 +1119,11 @@ async function renderAudio(params: {
 			input.audioUrl === input.url
 				? input.track.offsetMs
 				: await syncedWavOffsetMs(input);
-		await writeTrackAudio(input, plan, file, offsetMs);
+		if (edit.tracks[input.track.id]?.clips) {
+			await writeEditedTrackAudio(input, plan, file, offsetMs);
+		} else {
+			await writeTrackAudio(input, plan, file, offsetMs);
+		}
 		raws[i] = file;
 	});
 

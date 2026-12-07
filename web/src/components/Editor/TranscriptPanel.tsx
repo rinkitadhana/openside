@@ -117,13 +117,16 @@ const TranscriptPanel = ({
   const bodyRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
-  const [selectedWord, setSelectedWord] = useState<number | null>(null);
+  const [selectedWord, setSelectedWord] = useState<string | null>(null);
   const [correction, setCorrection] = useState("");
   const [correcting, setCorrecting] = useState(false);
   const [clipName, setClipName] = useState<string | null>(null);
   const [clipError, setClipError] = useState("");
   const [creatingClip, setCreatingClip] = useState(false);
-  const word = selectedWord === null ? undefined : words[selectedWord];
+  const word =
+    selectedWord === null
+      ? undefined
+      : words.find((item) => captionWordKey(item) === selectedWord);
   const clipRange = selection ?? word;
   /** Pause auto-scroll for a moment after the user scrolls by hand. */
   const userScrolledAt = useRef(0);
@@ -255,7 +258,7 @@ const TranscriptPanel = ({
     }
     const word = words[a];
     if (!word) return;
-    setSelectedWord(a);
+    setSelectedWord(captionWordKey(word));
     setCorrecting(false);
     const cut = cutAt(
       useEditStore.getState().cuts,

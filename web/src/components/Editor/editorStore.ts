@@ -44,6 +44,7 @@ const cleanTrack = (settings: TrackSettings): TrackSettings | null => {
   const next: TrackSettings = {};
   if (settings.muted) next.muted = true;
   if (settings.hidden) next.hidden = true;
+  if (settings.clips) next.clips = settings.clips;
   if (settings.volume !== undefined && settings.volume < 1) {
     next.volume = Math.max(0, settings.volume);
   }
@@ -208,12 +209,15 @@ interface ViewStore {
   /** A piece between edit points, picked by clicking a track. */
   selectedSegment: Selection | null;
   selectedSceneId: string | null;
+  selectedTrackId: string | null;
+  independent: boolean;
   panel: PanelId | null;
   /** Timeline zoom. */
   pxPerSec: number;
-  setSelection: (selection: Selection | null) => void;
+  setSelection: (selection: Selection | null, trackId?: string) => void;
   setSelectedCut: (id: string | null) => void;
-  setSelectedSegment: (segment: Selection | null) => void;
+  setSelectedSegment: (segment: Selection | null, trackId?: string) => void;
+  setIndependent: (independent: boolean) => void;
   setSelectedScene: (id: string | null) => void;
   setPanel: (panel: PanelId | null) => void;
   setPxPerSec: (pxPerSec: number) => void;
@@ -228,16 +232,20 @@ const noSelection = {
   selectedCutId: null,
   selectedSegment: null,
   selectedSceneId: null,
+  selectedTrackId: null,
 };
 
 export const useEditorView = create<ViewStore>()((set) => ({
   ...noSelection,
   panel: null,
+  independent: false,
   pxPerSec: 20,
-  setSelection: (selection) => set({ ...noSelection, selection }),
+  setSelection: (selection, trackId) =>
+    set({ ...noSelection, selection, selectedTrackId: trackId ?? null }),
   setSelectedCut: (selectedCutId) => set({ ...noSelection, selectedCutId }),
-  setSelectedSegment: (selectedSegment) =>
-    set({ ...noSelection, selectedSegment }),
+  setSelectedSegment: (selectedSegment, trackId) =>
+    set({ ...noSelection, selectedSegment, selectedTrackId: trackId ?? null }),
+  setIndependent: (independent) => set({ ...noSelection, independent }),
   setSelectedScene: (selectedSceneId) =>
     set({ ...noSelection, selectedSceneId, panel: "layout" }),
   setPanel: (panel) => set({ panel }),

@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
 import type { CaptionWord } from "@editor-shared/captions";
-import { correctedWord } from "@editor-shared/captions";
+import { correctedWord, placeCaptionWords } from "@editor-shared/captions";
 import { toast } from "@/lib/toast";
 import type { EditorTrack } from "./editorTypes";
 import { useEditStore } from "./editorStore";
@@ -45,6 +45,7 @@ export function useTranscriptSync(sessionId: string, tracks: EditorTrack[]) {
   const queryClient = useQueryClient();
   const [starting, setStarting] = useState(false);
   const corrections = useEditStore((s) => s.wordCorrections);
+  const trackSettings = useEditStore((s) => s.tracks);
 
   useEffect(() => {
     if (!data) return;
@@ -63,14 +64,14 @@ export function useTranscriptSync(sessionId: string, tracks: EditorTrack[]) {
         });
       }
     }
-    words.sort((a, b) => a.startMs - b.startMs);
-    words.forEach((w, i) => {
+    const placed = placeCaptionWords(words, tracks, trackSettings);
+    placed.forEach((w, i) => {
       w.i = i;
     });
     useTranscriptWords.setState({
-      words: words.map((word) => correctedWord(word, corrections)),
+      words: placed.map((word) => correctedWord(word, corrections)),
     });
-  }, [data, tracks, corrections]);
+  }, [data, tracks, corrections, trackSettings]);
 
   const start = useCallback(async () => {
     setStarting(true);

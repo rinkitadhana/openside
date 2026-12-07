@@ -1,4 +1,5 @@
 import { newId } from "./cutMath";
+import { trackSourceMs } from "@editor-shared/trackClips";
 import type {
   EditorTrack,
   Scene,
@@ -13,9 +14,14 @@ const SPEECH_LEVEL = 0.1;
 type PeaksById = Record<string, TrackPeaks>;
 
 /** A track's peak (0-1) at take time `ms`; 0 outside its file. */
-function levelAt(track: EditorTrack, peaks: TrackPeaks, ms: number): number {
-  const local = ms - track.offsetMs;
-  if (local < 0 || local >= track.durationMs) return 0;
+function levelAt(
+  track: EditorTrack,
+  peaks: TrackPeaks,
+  ms: number,
+  settings?: TrackSettings,
+): number {
+  const local = trackSourceMs(track, settings?.clips, ms);
+  if (local === null) return 0;
   const i = Math.floor((local / 1000) * peaks.peaksPerSecond);
   return (peaks.data[i] ?? 0) / 255;
 }
@@ -29,6 +35,7 @@ const audible = (
     (t) =>
       t.hasAudio &&
       !settings[t.id]?.muted &&
+      settings[t.id]?.volume !== 0 &&
       (peaks[t.id]?.data.length ?? 0) > 0,
   );
 
@@ -52,12 +59,12 @@ export function findPauses(
 
   const pauses: Selection[] = [];
   let silentFrom: number | null = null;
-  for (let ms = 0; ms <= durationMs; ms += step) {
+  for (let ms = 0; ; ms = Math.min(durationMs, ms + step)) {
     const loud =
       ms < durationMs &&
       sources.some((t) => {
         const p = peaks[t.id];
-        return p ? levelAt(t, p, ms) >= SPEECH_LEVEL : false;
+        return p ? levelAt(t, p, ms, settings[t.id]) >= SPEECH_LEVEL : false;
       });
     if (!loud && silentFrom === null) silentFrom = ms;
     if ((loud || ms >= durationMs) && silentFrom !== null) {
@@ -70,6 +77,7 @@ export function findPauses(
       }
       silentFrom = null;
     }
+    if (ms === durationMs) break;
   }
   return pauses;
 }
@@ -104,7 +112,7 @@ export function smartScenes(
       let sum = 0;
       let n = 0;
       for (let ms = start; ms < start + WINDOW_MS; ms += 40) {
-        sum += levelAt(t, p, ms);
+        sum += levelAt(t, p, ms, settings[t.id]);
         n++;
       }
       return sum / n;
@@ -113,7 +121,7 @@ export function smartScenes(
     const top = order[0];
     const second = order[1];
     const sharing = screens.some(
-      (s) => start >= s.offsetMs && start < s.offsetMs + s.durationMs,
+      (s) => trackSourceMs(s, settings[s.id]?.clips, start) !== null,
     );
     const group: State = sharing ? "screen" : "group";
     if (top && top.e >= SPEECH_LEVEL && top.e > (second?.e ?? 0) * 1.6) {

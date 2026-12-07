@@ -44,6 +44,12 @@ import PageTitle from "@/components/shared/PageTitle";
 import { useCommentsRailResizer } from "@/components/shared/CommentsRailResizer";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
+import {
+  cutTrackRange,
+  splitTrackClip,
+  swapTrackClips,
+  trackClips,
+} from "@editor-shared/trackClips";
 
 const SaveBadge = ({ status }: { status: SaveStatus }) => {
   if (status === "conflict") {
@@ -257,9 +263,36 @@ const Editor = ({
   const onSplit = useCallback(() => {
     const ms = usePlayhead.getState().currentMs;
     const view = useEditorView.getState();
-    if (view.selectedSceneId) useEditStore.getState().splitScene(ms);
-    else useEditStore.getState().split(ms);
-  }, []);
+    const edit = useEditStore.getState();
+    const track = project.tracks.find(
+      (item) => item.id === view.selectedTrackId,
+    );
+    if (view.selectedSceneId) edit.splitScene(ms);
+    else if (track) {
+      const clips = trackClips(track, edit.tracks[track.id]?.clips);
+      const split = splitTrackClip(clips, ms);
+      if (split !== clips && split.length <= 120)
+        edit.setTrack(track.id, { clips: split });
+    } else edit.split(ms);
+  }, [project.tracks]);
+
+  const cut = useCallback(
+    (startMs: number, endMs: number, trackId?: string | null) => {
+      const edit = useEditStore.getState();
+      const track = project.tracks.find((item) => item.id === trackId);
+      if (!track) {
+        edit.cutRange(startMs, endMs);
+        return;
+      }
+      const clips = cutTrackRange(
+        trackClips(track, edit.tracks[track.id]?.clips),
+        startMs,
+        endMs,
+      );
+      if (clips.length <= 120) edit.setTrack(track.id, { clips });
+    },
+    [project.tracks],
+  );
 
   // Delete acts on whatever is selected.
   const onDelete = useCallback(() => {
@@ -267,7 +300,7 @@ const Editor = ({
     const edit = useEditStore.getState();
     const range = view.selection ?? view.selectedSegment;
     if (range) {
-      edit.cutRange(range.startMs, range.endMs);
+      cut(range.startMs, range.endMs, view.selectedTrackId);
       view.clearSelection();
     } else if (view.selectedCutId) {
       edit.restoreCut(view.selectedCutId);
@@ -276,7 +309,32 @@ const Editor = ({
       edit.removeScene(view.selectedSceneId);
       view.clearSelection();
     }
-  }, []);
+  }, [cut]);
+
+  const onMove = (direction: -1 | 1) => {
+    const view = useEditorView.getState();
+    const track = project.tracks.find(
+      (item) => item.id === view.selectedTrackId,
+    );
+    if (!track || !view.selectedSegment) return;
+    const edit = useEditStore.getState();
+    const clips = trackClips(track, edit.tracks[track.id]?.clips);
+    const startMs = view.selectedSegment.startMs;
+    const source = clips.find((clip) => clip.startMs === startMs);
+    const moved = swapTrackClips(clips, startMs, direction);
+    if (!source || moved === clips) return;
+    const position = moved.find((clip) => clip.sourceMs === source.sourceMs);
+    if (!position) return;
+    edit.setTrack(track.id, { clips: moved });
+    view.setSelectedSegment(
+      {
+        startMs: position.startMs,
+        endMs: position.startMs + position.durationMs,
+      },
+      track.id,
+    );
+    playback.seek(position.startMs);
+  };
 
   useShortcuts(playback, project.durationMs, onSplit, onDelete);
 
@@ -388,6 +446,7 @@ const Editor = ({
         onDelete={onDelete}
         timelineOpen={timelineOpen}
         onToggleTimeline={() => setTimelineOpen((open) => !open)}
+        onMove={onMove}
       />
       <EditorTimeline
         sessionId={project.sessionId}
@@ -395,6 +454,7 @@ const Editor = ({
         durationMs={project.durationMs}
         playback={playback}
         collapsed={!timelineOpen}
+        onTrim={cut}
       />
     </div>
   );

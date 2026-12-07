@@ -1,5 +1,8 @@
 import {
   FiColumns,
+  FiArrowLeft,
+  FiArrowRight,
+  FiLink,
   FiChevronDown,
   FiChevronUp,
   FiCornerUpLeft,
@@ -45,6 +48,7 @@ const EditorToolbar = ({
   onDelete,
   timelineOpen,
   onToggleTimeline,
+  onMove,
 }: {
   durationMs: number;
   playback: Playback;
@@ -52,11 +56,15 @@ const EditorToolbar = ({
   onDelete: () => void;
   timelineOpen: boolean;
   onToggleTimeline: () => void;
+  onMove: (direction: -1 | 1) => void;
 }) => {
   const playing = usePlayhead((s) => s.playing);
   const selection = useEditorView((s) => s.selection);
   const selectedSegment = useEditorView((s) => s.selectedSegment);
   const selectedCutId = useEditorView((s) => s.selectedCutId);
+  const selectedTrackId = useEditorView((s) => s.selectedTrackId);
+  const independent = useEditorView((s) => s.independent);
+  const setIndependent = useEditorView((s) => s.setIndependent);
   const pxPerSec = useEditorView((s) => s.pxPerSec);
   const setPxPerSec = useEditorView((s) => s.setPxPerSec);
   const temporal = useEditStore.temporal;
@@ -102,6 +110,37 @@ const EditorToolbar = ({
       </div>
 
       <div className="mx-2 h-5 w-px bg-border" />
+
+      <button
+        type="button"
+        aria-pressed={independent}
+        aria-label="Edit tracks independently"
+        onClick={() => setIndependent(!independent)}
+        className={cn(btn, independent && "bg-muted")}
+      >
+        <FiLink className="size-3.5" />
+        {independent ? "Independent" : "Linked tracks"}
+      </button>
+      {selectedTrackId && selectedSegment && (
+        <>
+          <button
+            type="button"
+            className={btn}
+            onClick={() => onMove(-1)}
+            aria-label="Move clip earlier"
+          >
+            <FiArrowLeft className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            className={btn}
+            onClick={() => onMove(1)}
+            aria-label="Move clip later"
+          >
+            <FiArrowRight className="size-3.5" />
+          </button>
+        </>
+      )}
 
       <button
         type="button"

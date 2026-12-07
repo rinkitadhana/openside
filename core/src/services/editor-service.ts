@@ -87,12 +87,34 @@ export function parseEditState(input: unknown): EditState | null {
 	const tracks: EditState["tracks"] = {};
 	for (const [id, value] of entries) {
 		if (!ID_RE.test(id) || !value || typeof value !== "object") return null;
-		const { muted, hidden, volume } = value as Record<string, unknown>;
+		const { muted, hidden, volume, clips } = value as Record<string, unknown>;
 		const settings: TrackSettings = {};
 		if (muted === true) settings.muted = true;
 		if (hidden === true) settings.hidden = true;
 		if (typeof volume === "number" && Number.isFinite(volume) && volume < 1) {
 			settings.volume = Math.round(clamp(volume, 0, 1) * 100) / 100;
+		}
+		if (clips !== undefined) {
+			if (!Array.isArray(clips) || clips.length > 120) return null;
+			const parsed: NonNullable<TrackSettings["clips"]> = [];
+			let end = 0;
+			for (const clip of clips) {
+				if (!clip || typeof clip !== "object") return null;
+				const { sourceMs, startMs, durationMs } = clip as Record<
+					string,
+					unknown
+				>;
+				if (!isMs(sourceMs) || !isMs(startMs) || !isMs(durationMs)) return null;
+				const item = {
+					sourceMs: Math.round(sourceMs),
+					startMs: Math.round(startMs),
+					durationMs: Math.round(durationMs),
+				};
+				if (item.startMs < end || item.durationMs < 1) return null;
+				end = item.startMs + item.durationMs;
+				parsed.push(item);
+			}
+			settings.clips = parsed;
 		}
 		if (Object.keys(settings).length > 0) tracks[id] = settings;
 	}

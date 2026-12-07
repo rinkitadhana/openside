@@ -31,6 +31,14 @@ export interface TrackSettings {
 	hidden?: boolean;
 	/** 0-1; absent = 1. */
 	volume?: number;
+	/** Source clips ordered by their position on the take's timeline. */
+	clips?: TrackClip[];
+}
+
+export interface TrackClip {
+	sourceMs: number;
+	startMs: number;
+	durationMs: number;
 }
 
 export interface CanvasSettings {
