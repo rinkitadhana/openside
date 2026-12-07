@@ -31,3 +31,6 @@ coverage/
 .idea/
 *.swp
 *.local
+
+# Local editor task list
+/to-do.md

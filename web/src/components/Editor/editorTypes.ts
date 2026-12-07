@@ -13,7 +13,7 @@ export type {
 import type { EditState } from "@editor-shared/types";
 
 export interface EditorTrack {
-  /** FinalOutput id of the file the editor plays. */
+  /** Stable id of the file the editor plays. */
   id: string;
   name: string;
   avatar: string | null;
@@ -34,7 +34,7 @@ export interface EditorTrack {
 
 export interface EditorProject {
   sessionId: string;
-  spaceId: string;
+  spaceId: string | null;
   title: string;
   durationMs: number;
   tracks: EditorTrack[];

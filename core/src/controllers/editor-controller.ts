@@ -20,8 +20,7 @@ import { serializeBigInt } from "../utils/serialize";
 
 const ACCESS_ERRORS = {
 	NOT_FOUND: { status: 404, message: "Recording not found!" },
-	FORBIDDEN: { status: 403, message: "Only the host can edit this recording!" },
-	NOT_SPACE: { status: 400, message: "Only meeting recordings can be edited!" },
+	FORBIDDEN: { status: 403, message: "Only the recording owner can edit it." },
 	PLAN: {
 		status: 403,
 		message: "The editor is available on Pro and self-host.",
@@ -29,7 +28,7 @@ const ACCESS_ERRORS = {
 	},
 } as const;
 
-/** Auth + host check shared by every editor route. Sends the error itself. */
+/** Auth and ownership check shared by every editor route. */
 async function authorize(
 	req: AuthenticatedRequest,
 	res: Response,

@@ -106,6 +106,9 @@ async function resolveTranscriptionKey(
 		where: { id: sessionId },
 		select: {
 			selfHosted: true,
+			user: {
+				select: { selfHostConfig: { select: { groqApiKey: true } } },
+			},
 			space: {
 				select: {
 					host: {
@@ -116,7 +119,9 @@ async function resolveTranscriptionKey(
 		},
 	});
 	if (session?.selfHosted) {
-		const encrypted = session.space?.host.selfHostConfig?.groqApiKey;
+		const encrypted =
+			session.space?.host.selfHostConfig?.groqApiKey ??
+			session.user?.selfHostConfig?.groqApiKey;
 		if (!encrypted) return { ok: false, reason: "SELFHOST_KEY_MISSING" };
 		return { ok: true, key: decryptSecret(encrypted) };
 	}

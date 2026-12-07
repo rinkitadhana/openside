@@ -258,7 +258,11 @@ const Editor = ({ project }: { project: EditorProject }) => {
       <PageTitle title={`Edit · ${project.title}`} />
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
         <Link
-          to={`/dashboard/project/${project.spaceId}?recordingSessionId=${project.sessionId}`}
+          to={
+            project.spaceId
+              ? `/dashboard/project/${project.spaceId}?recordingSessionId=${project.sessionId}`
+              : `/dashboard/project/screen/${project.sessionId}`
+          }
           className="flex size-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-muted hover:text-foreground"
           aria-label="Back to project"
         >

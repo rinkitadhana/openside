@@ -283,7 +283,10 @@ export async function renderExport(
 		phase("mux");
 		const probe = await probeMedia(outPath);
 		const fileSize = (await stat(outPath)).size;
-		const outputKey = `spaces/${take.spaceId}/sessions/${take.sessionId}/edits/${row.edit.id}/exports/${exportId}.mp4`;
+		const ownerPrefix = take.spaceId
+			? `spaces/${take.spaceId}`
+			: `screen/${take.userId}`;
+		const outputKey = `${ownerPrefix}/sessions/${take.sessionId}/edits/${row.edit.id}/exports/${exportId}.mp4`;
 		await stopIfCanceled(exportId);
 		await putFileObject(outputKey, outPath, "video/mp4");
 

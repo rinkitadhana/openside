@@ -25,6 +25,7 @@ import {
 	sessionEditorAllowed,
 	sessionOutputLimits,
 } from "./entitlements-service.ts";
+import { loadScreenEditorTracks } from "./editor-screen-source.ts";
 import {
 	deleteObjects,
 	getObjectBuffer,
@@ -198,7 +199,8 @@ export interface TrackSource extends LayoutTrack {
 
 export interface TakeSources {
 	sessionId: string;
-	spaceId: string;
+	spaceId: string | null;
+	userId: string | null;
 	title: string;
 	/** Frame rate every master of the take was normalized to. */
 	fps: number;
@@ -214,7 +216,9 @@ export async function loadTakeSources(
 		where: { id: sessionId },
 		select: {
 			id: true,
+			source: true,
 			spaceId: true,
+			userId: true,
 			title: true,
 			targetFps: true,
 			selfHosted: true,
@@ -258,7 +262,25 @@ export async function loadTakeSources(
 			},
 		},
 	});
-	if (!session?.spaceId) return null;
+	if (!session) return null;
+	if (session.source === "SCREEN_RECORDER") {
+		if (!session.userId) return null;
+		const tracks = await loadScreenEditorTracks(sessionId);
+		return {
+			sessionId,
+			spaceId: null,
+			userId: session.userId,
+			title: session.title || "Untitled recording",
+			fps: tracks[0]?.fps || session.targetFps || 30,
+			selfHosted: session.selfHosted,
+			durationMs: Math.max(
+				0,
+				...tracks.map((track) => track.offsetMs + track.durationMs),
+			),
+			tracks,
+		};
+	}
+	if (!session.spaceId) return null;
 
 	// The ALIGNED variant (black lead-in, already on the take's clock) when it
 	// exists, else RAW placed at its own start offset.
@@ -335,6 +357,7 @@ export async function loadTakeSources(
 	return {
 		sessionId: session.id,
 		spaceId: session.spaceId,
+		userId: null,
 		title: session.title || session.space?.title || "Untitled recording",
 		fps: session.targetFps || 30,
 		selfHosted: session.selfHosted,
@@ -429,7 +452,7 @@ export interface EditorTrack
 
 export interface EditorProject {
 	sessionId: string;
-	spaceId: string;
+	spaceId: string | null;
 	title: string;
 	durationMs: number;
 	fps: number;
@@ -444,7 +467,7 @@ export const EXPORT_QUALITIES = [720, 1080, 2160] as const;
 async function maxExportQuality(take: TakeSources): Promise<number> {
 	const limits = await sessionOutputLimits({
 		spaceId: take.spaceId,
-		userId: null,
+		userId: take.userId,
 		selfHosted: take.selfHosted,
 	});
 	const allowed = EXPORT_QUALITIES.filter((q) => q <= limits.maxVideoHeight);
@@ -544,15 +567,22 @@ export async function getTrackPeaks(
 	sessionId: string,
 	outputId: string,
 ): Promise<Peaks | null | "NOT_FOUND"> {
-	const output = await prisma.finalOutput.findFirst({
-		where: {
-			id: outputId,
-			recordingSessionId: sessionId,
-			status: "READY",
-			masterKey: { not: null },
-		},
-		select: { masterKey: true, fileSize: true },
-	});
+	const screenTrack = outputId.startsWith("screen_")
+		? (await loadScreenEditorTracks(sessionId)).find(
+				(track) => track.id === outputId,
+			)
+		: undefined;
+	const output =
+		screenTrack ??
+		(await prisma.finalOutput.findFirst({
+			where: {
+				id: outputId,
+				recordingSessionId: sessionId,
+				status: "READY",
+				masterKey: { not: null },
+			},
+			select: { masterKey: true, fileSize: true },
+		}));
 	if (!output?.masterKey) return "NOT_FOUND";
 	const { peaksKey } = prepKeys({
 		masterKey: output.masterKey,
@@ -621,7 +651,7 @@ export async function createExport(
 
 	const limits = await sessionOutputLimits({
 		spaceId: take.spaceId,
-		userId: null,
+		userId: take.userId,
 		selfHosted: take.selfHosted,
 	});
 	const row = await prisma.editExport.create({
@@ -739,10 +769,10 @@ export async function listExports(sessionId: string): Promise<ExportSummary[]> {
 // ---------------------------------------------------------------------------
 
 type SessionAccess =
-	| { ok: true; spaceId: string }
-	| { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "NOT_SPACE" | "PLAN" };
+	| { ok: true }
+	| { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "PLAN" };
 
-/** Only the space host edits a take, and only on Pro or self-host. */
+/** Only the recording owner edits a take, and only on Pro or self-host. */
 export async function checkEditorAccess(
 	sessionId: string,
 	userId: string,
@@ -752,26 +782,27 @@ export async function checkEditorAccess(
 		select: {
 			source: true,
 			spaceId: true,
+			userId: true,
 			selfHosted: true,
 			space: { select: { hostId: true } },
 		},
 	});
 	if (!session) return { ok: false, reason: "NOT_FOUND" };
-	if (session.source !== "SPACE" || !session.spaceId) {
-		return { ok: false, reason: "NOT_SPACE" };
-	}
-	if (session.space?.hostId !== userId) {
+	const ownerId =
+		session.source === "SPACE" ? session.space?.hostId : session.userId;
+	if (ownerId !== userId) {
 		return { ok: false, reason: "FORBIDDEN" };
 	}
 	if (
 		!(await sessionEditorAllowed({
 			spaceId: session.spaceId,
+			userId: session.userId,
 			selfHosted: session.selfHosted,
 		}))
 	) {
 		return { ok: false, reason: "PLAN" };
 	}
-	return { ok: true, spaceId: session.spaceId };
+	return { ok: true };
 }
 
 /**

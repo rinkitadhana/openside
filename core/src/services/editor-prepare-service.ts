@@ -22,6 +22,10 @@ import { ffmpegPath, withThreadLimit } from "../lib/ffmpeg-path.ts";
 import { runFfmpeg } from "../lib/ffmpeg-run.ts";
 import { enqueueEditorPrepare, isQueueConfigured } from "../lib/queue.ts";
 import { sessionEditorAllowed } from "./entitlements-service.ts";
+import {
+	loadScreenEditorTracks,
+	screenEditorSessionId,
+} from "./editor-screen-source.ts";
 import { objectExists, presignGet, putFileObject } from "./storage-service.ts";
 
 export const PEAKS_PER_SECOND = 25;
@@ -110,19 +114,27 @@ export async function prepareAfterFinalize(
 
 /** Build whatever of the proxy + peaks is missing for one track. */
 export async function prepareEditorTrack(outputId: string): Promise<void> {
-	const output = await prisma.finalOutput.findUnique({
-		where: { id: outputId },
-		select: {
-			status: true,
-			variant: true,
-			masterKey: true,
-			audioWavKey: true,
-			fileSize: true,
-			hasVideo: true,
-			hasAudio: true,
-			fps: true,
-		},
-	});
+	const screenSessionId = screenEditorSessionId(outputId);
+	const screenTrack = screenSessionId
+		? (await loadScreenEditorTracks(screenSessionId)).find(
+				(track) => track.id === outputId,
+			)
+		: undefined;
+	const output = screenTrack
+		? { ...screenTrack, status: "READY", variant: "RAW", audioWavKey: null }
+		: await prisma.finalOutput.findUnique({
+				where: { id: outputId },
+				select: {
+					status: true,
+					variant: true,
+					masterKey: true,
+					audioWavKey: true,
+					fileSize: true,
+					hasVideo: true,
+					hasAudio: true,
+					fps: true,
+				},
+			});
 	if (!output?.masterKey || output.status !== "READY") return;
 
 	const keys = prepKeys({

@@ -238,6 +238,8 @@ interface ScreenOutput {
 	width?: number;
 	height?: number;
 	fps?: number;
+	hasAudio?: boolean;
+	offsetMs?: number;
 }
 
 /** A file's frame size and rate for its `outputs` entry, when known. */
@@ -592,7 +594,10 @@ async function publishMaster(
 	const key = screenKey(userId, sessionId, master.role, master.ext);
 	await uploadMaster(master, key);
 	const contentType = masterContentType(master.ext);
-	const fileStat = await stat(master.path);
+	const [fileStat, probe] = await Promise.all([
+		stat(master.path),
+		probeMedia(master.path),
+	]);
 	await prisma.participantRecording.update({
 		where: { id: recId },
 		data: {
@@ -609,7 +614,13 @@ async function publishMaster(
 			processingError: master.note,
 		},
 	});
-	return { key, durationMs: master.durationMs, ...outputMeta(master) };
+	return {
+		key,
+		durationMs: master.durationMs,
+		hasAudio: probe.hasAudio,
+		offsetMs: master.originMs,
+		...outputMeta(master),
+	};
 }
 
 async function uploadMaster(master: MasterInfo, key: string): Promise<void> {
@@ -1004,6 +1015,7 @@ export async function finalizeScreenSession(
 			outputs.both = {
 				key,
 				durationMs: screen.durationMs,
+				hasAudio: (await probeMedia(screen.path)).hasAudio,
 				...outputMeta(screen),
 			};
 			console.log(`[ScreenFinalize] composed both for ${sessionId}: ${key}`);
@@ -1042,6 +1054,7 @@ export async function finalizeScreenSession(
 			outputs.screen = {
 				key,
 				durationMs: probe.durationMs ?? 0,
+				hasAudio: probe.hasAudio,
 				...outputMeta({
 					width: probe.size?.width ?? null,
 					height: probe.size?.height ?? null,
