@@ -2,6 +2,11 @@ import type { Response } from "express";
 import type { AuthenticatedRequest } from "../middlewares/auth-middleware";
 import { findOrCreateUser } from "../services/auth-service";
 import {
+	beginEditorAsset,
+	getEditorAssetUrl,
+	validEditorAsset,
+} from "../services/editor-assets-service.ts";
+import {
 	cancelOrDeleteExport,
 	checkEditorAccess,
 	createExport,
@@ -168,6 +173,51 @@ export async function getEditorMediaController(
 	}
 }
 
+export async function createEditorAssetController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const { mime, size } = req.body ?? {};
+		if (!validEditorAsset(mime, size)) {
+			res
+				.status(400)
+				.json({
+					success: false,
+					message: "Choose a supported media file up to 50 MB.",
+				});
+			return;
+		}
+		const data = await beginEditorAsset(sessionId, mime, size);
+		res.status(data ? 201 : 404).json({ success: !!data, data });
+	} catch (error) {
+		console.error("[API] Could not prepare editor upload:", error);
+		res
+			.status(500)
+			.json({ success: false, message: "Could not prepare the upload." });
+	}
+}
+
+export async function getEditorAssetController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const id = typeof req.params.assetId === "string" ? req.params.assetId : "";
+		const url = await getEditorAssetUrl(sessionId, id);
+		res.status(url ? 200 : 404).json({ success: !!url, data: url });
+	} catch (error) {
+		console.error("[API] Could not load editor asset:", error);
+		res
+			.status(500)
+			.json({ success: false, message: "Could not load the media." });
+	}
+}
+
 export async function createClipController(
 	req: AuthenticatedRequest,
 	res: Response,
@@ -185,12 +235,10 @@ export async function createClipController(
 			typeof startMs !== "number" ||
 			typeof endMs !== "number"
 		) {
-			res
-				.status(400)
-				.json({
-					success: false,
-					message: "Enter a clip name and select a range.",
-				});
+			res.status(400).json({
+				success: false,
+				message: "Enter a clip name and select a range.",
+			});
 			return;
 		}
 		const clip = await createTakeClip(
@@ -201,12 +249,10 @@ export async function createClipController(
 			endMs,
 		);
 		if (!clip) {
-			res
-				.status(400)
-				.json({
-					success: false,
-					message: "Select a range with playable content.",
-				});
+			res.status(400).json({
+				success: false,
+				message: "Select a range with playable content.",
+			});
 			return;
 		}
 		res.status(201).json({ success: true, data: clip });

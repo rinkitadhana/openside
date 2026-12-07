@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { temporal } from "zundo";
 import { addCut, newId, sceneAt } from "./cutMath";
 import { defaultCaptions, defaultEditState } from "@editor-shared/types";
+import type { EditLayer } from "@editor-shared/types";
 import type {
   CanvasSettings,
   CaptionSettings,
@@ -38,6 +39,7 @@ interface EditStore extends Edit {
   setCanvas: (patch: Partial<CanvasSettings>) => void;
   setCaptions: (patch: Partial<CaptionSettings>) => void;
   correctWord: (key: string, value: string) => void;
+  setLayers: (layers: EditLayer[]) => void;
 }
 
 const cleanTrack = (settings: TrackSettings): TrackSettings | null => {
@@ -62,8 +64,18 @@ export const useEditStore = create<EditStore>()(
       canvas: defaultEditState().canvas,
       captions: defaultCaptions(),
       wordCorrections: {},
+      layers: [],
       load: (
-        { cuts, splits, scenes, tracks, canvas, captions, wordCorrections },
+        {
+          cuts,
+          splits,
+          scenes,
+          tracks,
+          canvas,
+          captions,
+          wordCorrections,
+          layers,
+        },
         durationMs,
       ) =>
         set({
@@ -74,6 +86,7 @@ export const useEditStore = create<EditStore>()(
           canvas,
           captions: captions ?? defaultCaptions(),
           wordCorrections: wordCorrections ?? {},
+          layers: layers ?? [],
           durationMs,
         }),
       cutRange: (startMs, endMs) =>
@@ -155,6 +168,7 @@ export const useEditStore = create<EditStore>()(
             return s;
           return { wordCorrections: { ...s.wordCorrections, [key]: text } };
         }),
+      setLayers: (layers) => set({ layers }),
     }),
     {
       // Only the edit is history; durationMs never changes after load.
@@ -166,6 +180,7 @@ export const useEditStore = create<EditStore>()(
         canvas,
         captions,
         wordCorrections,
+        layers,
       }) => ({
         cuts,
         splits,
@@ -174,6 +189,7 @@ export const useEditStore = create<EditStore>()(
         canvas,
         captions,
         wordCorrections,
+        layers,
       }),
       equality: (a, b) =>
         a.cuts === b.cuts &&
@@ -182,7 +198,8 @@ export const useEditStore = create<EditStore>()(
         a.tracks === b.tracks &&
         a.canvas === b.canvas &&
         a.captions === b.captions &&
-        a.wordCorrections === b.wordCorrections,
+        a.wordCorrections === b.wordCorrections &&
+        a.layers === b.layers,
       limit: 200,
     },
   ),
@@ -197,11 +214,18 @@ export const editStateOf = (s: Edit): EditState => ({
   canvas: s.canvas,
   captions: s.captions,
   wordCorrections: s.wordCorrections,
+  layers: s.layers,
 });
 
 export { sceneAt } from "./cutMath";
 
-export type PanelId = "layout" | "design" | "captions" | "tracks" | "ai";
+export type PanelId =
+  | "layout"
+  | "design"
+  | "captions"
+  | "tracks"
+  | "ai"
+  | "media";
 
 interface ViewStore {
   selection: Selection | null;
@@ -278,6 +302,7 @@ const editFields = (s: EditStore) => ({
   canvas: s.canvas,
   captions: s.captions,
   wordCorrections: s.wordCorrections,
+  layers: s.layers,
 });
 
 export function beginGesture() {

@@ -431,12 +431,18 @@ const Editor = ({
         )}
         <div className="flex min-w-0 flex-1 flex-col bg-primary/40">
           <EditorCanvas
+            sessionId={project.sessionId}
             tracks={project.tracks}
             sources={proxies}
             playback={playback}
           />
         </div>
-        <EditorPanels tracks={project.tracks} transcript={transcript} />
+        <EditorPanels
+          sessionId={project.sessionId}
+          durationMs={project.durationMs}
+          tracks={project.tracks}
+          transcript={transcript}
+        />
       </div>
 
       <EditorToolbar

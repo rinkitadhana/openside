@@ -78,7 +78,42 @@ export interface EditState {
 	canvas: CanvasSettings;
 	captions: CaptionSettings;
 	wordCorrections: Record<string, string>;
+	layers: EditLayer[];
 }
+
+export type LayerPosition =
+	| "top-left"
+	| "top-right"
+	| "bottom-left"
+	| "bottom-right"
+	| "center";
+
+interface LayerTime {
+	id: string;
+	startMs: number;
+	endMs: number;
+}
+
+export type EditLayer =
+	| (LayerTime & {
+			kind: "text";
+			text: string;
+			position: LayerPosition;
+			size: number;
+	  })
+	| (LayerTime & {
+			kind: "image" | "video";
+			assetId: string;
+			name: string;
+			position: LayerPosition;
+			size: number;
+	  })
+	| (LayerTime & {
+			kind: "music";
+			assetId: string;
+			name: string;
+			volume: number;
+	  });
 
 /** What layout and timeline math need to know about a track. */
 export interface LayoutTrack {
@@ -107,6 +142,7 @@ export function defaultEditState(): EditState {
 		},
 		captions: defaultCaptions(),
 		wordCorrections: {},
+		layers: [],
 	};
 }
 

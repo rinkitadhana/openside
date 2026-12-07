@@ -1,9 +1,11 @@
 import express from "express";
 import {
 	createClipController,
+	createEditorAssetController,
 	createExportController,
 	deleteExportController,
 	getEditorMediaController,
+	getEditorAssetController,
 	getEditorProjectController,
 	getTrackPeaksController,
 	getTranscriptController,
@@ -18,6 +20,12 @@ const router = express.Router();
 router.get("/:sessionId", authMiddleware, getEditorProjectController);
 router.put("/:sessionId/edit", authMiddleware, saveEditController);
 router.post("/:sessionId/clips", authMiddleware, createClipController);
+router.post("/:sessionId/assets", authMiddleware, createEditorAssetController);
+router.get(
+	"/:sessionId/assets/:assetId",
+	authMiddleware,
+	getEditorAssetController,
+);
 router.get("/:sessionId/media", authMiddleware, getEditorMediaController);
 router.get(
 	"/:sessionId/peaks/:outputId",

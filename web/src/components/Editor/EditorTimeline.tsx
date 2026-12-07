@@ -18,6 +18,7 @@ import { useTrackPeaks } from "./useEditorApi";
 const RULER_H = 28;
 const SCENES_H = 30;
 const ROW_H = 56;
+const MEDIA_ROW_H = 28;
 const ROWS_TOP = RULER_H + SCENES_H;
 const HEADER_W = 200;
 const DRAG_THRESHOLD_PX = 4;
@@ -200,10 +201,12 @@ const EditorTimeline = ({
   /** Time (s) + x (px) to hold still across the next zoom change. */
   const zoomAnchor = useRef<{ sec: number; x: number } | null>(null);
   const pxPerSec = useEditorView((s) => s.pxPerSec);
+  const layers = useEditStore((s) => s.layers);
   const pxPerSecRef = useRef(pxPerSec);
   const fitted = useRef(false);
 
-  const height = ROWS_TOP + tracks.length * ROW_H;
+  const tracksEnd = ROWS_TOP + tracks.length * ROW_H;
+  const height = tracksEnd + layers.length * MEDIA_ROW_H;
   const totalWidth = Math.ceil((durationMs / 1000) * pxPerSec) + 1;
 
   // --- drawing -------------------------------------------------------------
@@ -369,6 +372,17 @@ const EditorTimeline = ({
         }
         ctx.globalAlpha = 1;
       }
+    });
+
+    edit.layers.forEach((layer, i) => {
+      const y = tracksEnd + i * MEDIA_ROW_H;
+      const x0 = Math.max(0, xOf(layer.startMs));
+      const x1 = Math.min(width, xOf(layer.endMs));
+      if (x1 <= x0) return;
+      ctx.fillStyle = sceneColor[layer.kind === "music" ? "solo" : "screen"];
+      ctx.globalAlpha = 0.3;
+      ctx.fillRect(x0, y + 4, x1 - x0, MEDIA_ROW_H - 8);
+      ctx.globalAlpha = 1;
     });
 
     const selectedRow = view.selectedTrackId
@@ -654,6 +668,10 @@ const EditorTimeline = ({
       drag.current = boundary
         ? { kind: "boundary", ...boundary, ms }
         : { kind: "scene", startX: e.clientX, ms, moved: false };
+    } else if (y >= tracksEnd) {
+      drag.current = { kind: "scrub" };
+      playback.seek(ms);
+      useEditorView.getState().setPanel("media");
     } else {
       const track = useEditorView.getState().independent
         ? tracks[Math.floor((y - ROWS_TOP) / ROW_H)]
@@ -817,6 +835,15 @@ const EditorTimeline = ({
           </div>
           {tracks.map((track) => (
             <TrackHeader key={track.id} track={track} />
+          ))}
+          {layers.map((layer) => (
+            <div
+              key={layer.id}
+              style={{ height: MEDIA_ROW_H }}
+              className="truncate border-b border-border px-3 py-1 text-xs text-fg-subtle"
+            >
+              {layer.kind === "text" ? layer.text : layer.name}
+            </div>
           ))}
         </div>
         <div

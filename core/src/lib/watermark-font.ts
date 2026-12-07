@@ -40,5 +40,7 @@ export const watermarkFontPath: string | null = resolveWatermarkFont();
 
 /** Escape a path for safe use inside an ffmpeg filtergraph option value. */
 export function escapeFilterPath(p: string): string {
-	return p.replace(/\\/g, "\\\\").replace(/:/g, "\\:");
+	const normalized = path.sep === "\\" ? p.replaceAll("\\", "/") : p;
+	const optionValue = normalized.replace(/[\\':]/g, "\\$&");
+	return optionValue.replace(/[\\'[\],;]/g, "\\$&");
 }

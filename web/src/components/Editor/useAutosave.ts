@@ -87,7 +87,8 @@ export function useAutosave(
         state.tracks === prev.tracks &&
         state.canvas === prev.canvas &&
         state.captions === prev.captions &&
-        state.wordCorrections === prev.wordCorrections
+        state.wordCorrections === prev.wordCorrections &&
+        state.layers === prev.layers
       ) {
         return;
       }

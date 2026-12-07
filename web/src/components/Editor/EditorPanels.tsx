@@ -4,6 +4,7 @@ import {
   FiEye,
   FiEyeOff,
   FiGrid,
+  FiImage,
   FiLayout,
   FiMic,
   FiMicOff,
@@ -21,6 +22,7 @@ import { useStore } from "zustand";
 import Switch from "@/components/shared/ui/switch";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
+import MediaPanel from "./MediaPanel";
 import { findFillerCuts, findPauses, smartScenes } from "./autoEdit";
 import { cutAt, formatTime, keptDuration } from "./cutMath";
 import {
@@ -776,13 +778,18 @@ const PANELS: { id: PanelId; label: string; icon: ReactNode }[] = [
   { id: "design", label: "Design", icon: <FiDroplet className="size-4" /> },
   { id: "captions", label: "Captions", icon: <FiType className="size-4" /> },
   { id: "tracks", label: "Tracks", icon: <FiMic className="size-4" /> },
+  { id: "media", label: "Media", icon: <FiImage className="size-4" /> },
   { id: "ai", label: "AI tools", icon: <FiZap className="size-4" /> },
 ];
 
 const EditorPanels = ({
+  sessionId,
+  durationMs,
   tracks,
   transcript,
 }: {
+  sessionId: string;
+  durationMs: number;
   tracks: EditorTrack[];
   transcript: TranscriptState;
 }) => {
@@ -814,6 +821,9 @@ const EditorPanels = ({
             {panel === "design" && <DesignPanel />}
             {panel === "tracks" && <TracksPanel tracks={tracks} />}
             {panel === "captions" && <CaptionsPanel transcript={transcript} />}
+            {panel === "media" && (
+              <MediaPanel sessionId={sessionId} durationMs={durationMs} />
+            )}
             {panel === "ai" && (
               <AiPanel tracks={tracks} transcript={transcript} />
             )}

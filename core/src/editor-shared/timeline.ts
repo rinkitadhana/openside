@@ -1,6 +1,7 @@
 import { keptRanges, sceneAt } from "./cutMath";
+import { layerAt } from "./layers";
 import { type Tile, layoutScene, visibleTracks } from "./layout";
-import type { EditState, LayoutTrack, Scene } from "./types";
+import type { EditLayer, EditState, LayoutTrack, Scene } from "./types";
 import { clipAt } from "./trackClips";
 
 /**
@@ -18,6 +19,7 @@ export interface RenderPiece {
 	tiles: Tile[];
 	/** For independently edited tracks, local source ms minus timeline ms. */
 	trackShifts: Record<string, number>;
+	layers: EditLayer[];
 }
 
 export interface RenderPlan {
@@ -60,6 +62,10 @@ export function buildRenderPlan(
 	const boundaries = new Set<number>();
 	for (const scene of edit.scenes)
 		boundaries.add(msToFrame(scene.startMs, fps));
+	for (const layer of edit.layers) {
+		boundaries.add(msToFrame(layer.startMs, fps));
+		boundaries.add(msToFrame(layer.endMs, fps));
+	}
 	for (const track of tracks) {
 		const clips = edit.tracks[track.id]?.clips;
 		if (clips) {
@@ -92,6 +98,7 @@ export function buildRenderPlan(
 			// rounding onto the frame just before a track actually starts.
 			const midMs = frameToMs((startFrame + endFrame) / 2, fps);
 			const scene = sceneAt(edit.scenes, midMs);
+			const layers = edit.layers.filter((layer) => layerAt(layer, midMs));
 			const trackShifts: Record<string, number> = {};
 			for (const track of tracks) {
 				const clips = edit.tracks[track.id]?.clips;
@@ -111,6 +118,8 @@ export function buildRenderPlan(
 				prev &&
 				prev.endFrame === startFrame &&
 				sameTiles(prev.tiles, tiles) &&
+				prev.layers.length === layers.length &&
+				prev.layers.every((layer, index) => layer.id === layers[index]?.id) &&
 				Object.keys(prev.trackShifts).length ===
 					Object.keys(trackShifts).length &&
 				Object.entries(trackShifts).every(
@@ -119,7 +128,14 @@ export function buildRenderPlan(
 			) {
 				prev.endFrame = endFrame;
 			} else {
-				pieces.push({ startFrame, endFrame, scene, tiles, trackShifts });
+				pieces.push({
+					startFrame,
+					endFrame,
+					scene,
+					tiles,
+					trackShifts,
+					layers,
+				});
 			}
 		}
 	}

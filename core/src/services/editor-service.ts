@@ -1,11 +1,14 @@
 import { prisma } from "../db/index.ts";
 import { addCut, keptDuration } from "../editor-shared/cutMath.ts";
+import { LAYER_POSITIONS } from "../editor-shared/layers.ts";
 import {
 	type AspectRatio,
 	type CaptionPosition,
 	type CaptionStyle,
 	type EditState,
 	type LayoutTrack,
+	type EditLayer,
+	type LayerPosition,
 	type Scene,
 	type SceneLayout,
 	type TrackSettings,
@@ -213,6 +216,87 @@ export function parseEditState(input: unknown): EditState | null {
 			wordCorrections[key] = value.trim();
 		}
 	}
+	const layers: EditLayer[] = [];
+	if (raw.layers !== undefined) {
+		if (!Array.isArray(raw.layers) || raw.layers.length > 12) return null;
+		const ids = new Set<string>();
+		for (const layer of raw.layers) {
+			if (!layer || typeof layer !== "object") return null;
+			const {
+				id,
+				kind,
+				startMs,
+				endMs,
+				position,
+				size,
+				text,
+				assetId,
+				name,
+				volume,
+			} = layer as Record<string, unknown>;
+			if (
+				typeof id !== "string" ||
+				!ID_RE.test(id) ||
+				ids.has(id) ||
+				!isMs(startMs) ||
+				!isMs(endMs) ||
+				Math.round(endMs) <= Math.round(startMs)
+			)
+				return null;
+			ids.add(id);
+			const time = {
+				id,
+				startMs: Math.round(startMs),
+				endMs: Math.round(endMs),
+			};
+			if (kind === "music") {
+				if (
+					!validAsset(assetId, name) ||
+					typeof volume !== "number" ||
+					!Number.isFinite(volume)
+				)
+					return null;
+				layers.push({
+					...time,
+					kind,
+					assetId: assetId as string,
+					name: name as string,
+					volume: clamp(volume, 0, 1),
+				});
+				continue;
+			}
+			if (
+				!LAYER_POSITIONS.includes(position as LayerPosition) ||
+				typeof size !== "number" ||
+				!Number.isFinite(size)
+			)
+				return null;
+			const box = {
+				position: position as LayerPosition,
+				size: clamp(size, 0.08, 0.85),
+			};
+			if (
+				kind === "text" &&
+				typeof text === "string" &&
+				text.trim() &&
+				text.length <= 80 &&
+				!/[\r\n]/.test(text)
+			) {
+				layers.push({ ...time, ...box, kind, text: text.trim() });
+			} else if (
+				(kind === "image" || kind === "video") &&
+				validAsset(assetId, name)
+			) {
+				layers.push({
+					...time,
+					...box,
+					kind,
+					assetId: assetId as string,
+					name: name as string,
+				});
+			} else return null;
+		}
+	}
 	return {
 		version: 2,
 		cuts,
@@ -222,7 +306,18 @@ export function parseEditState(input: unknown): EditState | null {
 		canvas,
 		captions,
 		wordCorrections,
+		layers,
 	};
+}
+
+function validAsset(id: unknown, name: unknown): boolean {
+	return (
+		typeof id === "string" &&
+		/^[a-f0-9]{32}$/.test(id) &&
+		typeof name === "string" &&
+		name.trim().length > 0 &&
+		name.length <= 120
+	);
 }
 
 // ---------------------------------------------------------------------------

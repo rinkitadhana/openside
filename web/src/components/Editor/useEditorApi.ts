@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import type { EditLayer } from "@editor-shared/types";
 import api from "@/lib/axiosInstance";
 import type { EditState, EditorProject, TrackPeaks } from "./editorTypes";
 
@@ -38,6 +39,46 @@ export async function createClip(
     body,
   );
   return data.data;
+}
+
+export async function uploadEditorAsset(
+  sessionId: string,
+  file: File,
+): Promise<string> {
+  const { data } = await api.post<
+    ApiResponse<{ id: string; uploadUrl: string }>
+  >(`/editor/${sessionId}/assets`, { mime: file.type, size: file.size });
+  const response = await fetch(data.data.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": file.type },
+    body: file,
+  });
+  if (!response.ok) throw new Error("Could not upload the selected media.");
+  return data.data.id;
+}
+
+export function useEditorAssetUrls(sessionId: string, layers: EditLayer[]) {
+  const ids = [
+    ...new Set(
+      layers.flatMap((layer) => (layer.kind === "text" ? [] : [layer.assetId])),
+    ),
+  ];
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ["editor-asset", sessionId, id],
+      queryFn: async () => {
+        const { data } = await api.get<ApiResponse<string>>(
+          `/editor/${sessionId}/assets/${id}`,
+        );
+        return { id, url: data.data };
+      },
+      staleTime: 60 * 60 * 1000,
+    })),
+    combine: (results) =>
+      Object.fromEntries(
+        results.flatMap(({ data }) => (data ? [[data.id, data.url]] : [])),
+      ),
+  });
 }
 
 const decodePeaks = (base64: string): Uint8Array => {
