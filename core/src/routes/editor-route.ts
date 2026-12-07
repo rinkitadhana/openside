@@ -1,5 +1,6 @@
 import express from "express";
 import {
+	createClipController,
 	createExportController,
 	deleteExportController,
 	getEditorMediaController,
@@ -16,6 +17,7 @@ const router = express.Router();
 
 router.get("/:sessionId", authMiddleware, getEditorProjectController);
 router.put("/:sessionId/edit", authMiddleware, saveEditController);
+router.post("/:sessionId/clips", authMiddleware, createClipController);
 router.get("/:sessionId/media", authMiddleware, getEditorMediaController);
 router.get(
 	"/:sessionId/peaks/:outputId",

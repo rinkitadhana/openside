@@ -8,15 +8,6 @@ export type SaveStatus = "saved" | "pending" | "saving" | "error" | "conflict";
 const DEBOUNCE_MS = 800;
 const RETRY_MS = 5000;
 
-const sendLatest = (sessionId: string) => {
-  const { editId, version } = useEditMeta.getState();
-  return saveEdit(sessionId, {
-    editId,
-    version,
-    state: editStateOf(useEditStore.getState()),
-  });
-};
-
 /**
  * Saves the edit shortly after every change. Only the latest state is ever
  * sent; a change made mid-request is saved right after it returns. Every save
@@ -40,6 +31,13 @@ export function useAutosave(
   useEffect(() => {
     if (!ready) return;
 
+    const { editId, version: initialVersion } = useEditMeta.getState();
+    let version = initialVersion;
+    let latest = editStateOf(useEditStore.getState());
+    let mounted = true;
+    const sendLatest = () =>
+      saveEdit(sessionId, { editId, version, state: latest });
+
     const schedule = (delay: number) => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => void run(), delay);
@@ -54,20 +52,25 @@ export function useAutosave(
       setStatus("saving");
       inFlight.current = (async () => {
         try {
-          const result = await sendLatest(sessionId);
+          const result = await sendLatest();
           if (!result.ok) {
             conflict.current = true;
             dirty.current = true;
-            setStatus("conflict");
+            if (mounted) setStatus("conflict");
             return;
           }
-          useEditMeta.setState({ version: result.version });
-          if (dirty.current) schedule(0);
-          else setStatus("saved");
+          version = result.version;
+          if (mounted) {
+            useEditMeta.setState({ version });
+            if (dirty.current) schedule(0);
+            else setStatus("saved");
+          }
         } catch {
           dirty.current = true;
-          setStatus("error");
-          schedule(RETRY_MS);
+          if (mounted) {
+            setStatus("error");
+            schedule(RETRY_MS);
+          }
         } finally {
           inFlight.current = null;
         }
@@ -83,10 +86,12 @@ export function useAutosave(
         state.scenes === prev.scenes &&
         state.tracks === prev.tracks &&
         state.canvas === prev.canvas &&
-        state.captions === prev.captions
+        state.captions === prev.captions &&
+        state.wordCorrections === prev.wordCorrections
       ) {
         return;
       }
+      latest = editStateOf(state);
       dirty.current = true;
       if (conflict.current) return;
       setStatus((s) => (s === "error" ? s : "pending"));
@@ -94,12 +99,15 @@ export function useAutosave(
     });
 
     return () => {
+      mounted = false;
       unsubscribe();
       if (timer.current) clearTimeout(timer.current);
       // Leaving the editor inside the app: send what's left, best effort.
-      if (dirty.current && !conflict.current && !inFlight.current) {
-        void sendLatest(sessionId).catch(() => undefined);
-      }
+      void Promise.resolve(inFlight.current)
+        .then(() => {
+          if (dirty.current && !conflict.current) return sendLatest();
+        })
+        .catch(() => undefined);
     };
   }, [sessionId, ready]);
 

@@ -8,7 +8,7 @@ import {
   FiScissors,
 } from "react-icons/fi";
 import PricingModal from "@/components/Dashboard/PricingModal";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import EditorCanvas from "@/components/Editor/EditorCanvas";
 import EditorPanels from "@/components/Editor/EditorPanels";
 import EditorTimeline from "@/components/Editor/EditorTimeline";
@@ -31,6 +31,7 @@ import type {
 } from "@/components/Editor/editorTypes";
 import { type SaveStatus, useAutosave } from "@/components/Editor/useAutosave";
 import {
+  createClip,
   useEditorMedia,
   useEditorProject,
 } from "@/components/Editor/useEditorApi";
@@ -42,6 +43,7 @@ import {
 import PageTitle from "@/components/shared/PageTitle";
 import { useCommentsRailResizer } from "@/components/shared/CommentsRailResizer";
 import { cn } from "@/lib/utils";
+import { toast } from "@/lib/toast";
 
 const SaveBadge = ({ status }: { status: SaveStatus }) => {
   if (status === "conflict") {
@@ -181,7 +183,13 @@ function useShortcuts(
   }, [playback, durationMs, onSplit, onDelete]);
 }
 
-const Editor = ({ project }: { project: EditorProject }) => {
+const Editor = ({
+  project,
+  openEdit,
+}: {
+  project: EditorProject;
+  openEdit: (editId: string) => void;
+}) => {
   const [ready, setReady] = useState(false);
 
   // Seed the stores before the first paint; history starts empty.
@@ -199,6 +207,19 @@ const Editor = ({ project }: { project: EditorProject }) => {
   }, [project]);
 
   const { status, flush } = useAutosave(project.sessionId, ready);
+  const onCreateClip = async (
+    name: string,
+    range: { startMs: number; endMs: number },
+  ) => {
+    if (!(await flush()))
+      throw new Error("Save the edit before creating a clip.");
+    const clip = await createClip(project.sessionId, {
+      editId: project.edit.id,
+      name,
+      ...range,
+    });
+    openEdit(clip.id);
+  };
   const transcript = useTranscriptSync(project.sessionId, project.tracks);
   const [transcriptOpen, setTranscriptOpen] = useState(true);
   const [timelineOpen, setTimelineOpen] = useState(true);
@@ -302,11 +323,33 @@ const Editor = ({ project }: { project: EditorProject }) => {
           <AspectSwitch />
           <ExportPanel
             sessionId={project.sessionId}
+            editId={project.edit.id}
             maxQuality={project.maxQuality}
             flush={flush}
           />
         </div>
       </header>
+
+      {project.edits.length > 1 && (
+        <label className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-xs text-fg-subtle">
+          Edit
+          <select
+            value={project.edit.id}
+            onChange={async (event) => {
+              const id = event.currentTarget.value;
+              if (await flush()) openEdit(id);
+              else toast.error("Save the current edit before switching.");
+            }}
+            className="h-7 max-w-[16rem] rounded-md border border-border bg-primary px-2 text-foreground"
+          >
+            {project.edits.map((edit) => (
+              <option key={edit.id} value={edit.id}>
+                {edit.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <div
         className="relative flex min-h-0 flex-1 flex-col lg:flex-row"
@@ -322,6 +365,7 @@ const Editor = ({ project }: { project: EditorProject }) => {
                 tracks={project.tracks}
                 playback={playback}
                 transcript={transcript}
+                onCreateClip={onCreateClip}
               />
             </section>
             {transcriptRail.handle}
@@ -395,7 +439,13 @@ const EditorUpgrade = () => {
 
 const EditorPage = () => {
   const { sessionId } = useParams<{ sessionId: string }>();
-  const { data: project, isLoading, error } = useEditorProject(sessionId);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const editId = searchParams.get("edit") || undefined;
+  const {
+    data: project,
+    isLoading,
+    error,
+  } = useEditorProject(sessionId, editId);
 
   if (isLoading) {
     return (
@@ -433,7 +483,13 @@ const EditorPage = () => {
     );
   }
 
-  return <Editor project={project} />;
+  return (
+    <Editor
+      key={project.edit.id}
+      project={project}
+      openEdit={(id) => setSearchParams({ edit: id })}
+    />
+  );
 };
 
 export default EditorPage;

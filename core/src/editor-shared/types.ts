@@ -69,6 +69,7 @@ export interface EditState {
 	tracks: Record<string, TrackSettings>;
 	canvas: CanvasSettings;
 	captions: CaptionSettings;
+	wordCorrections: Record<string, string>;
 }
 
 /** What layout and timeline math need to know about a track. */
@@ -97,6 +98,7 @@ export function defaultEditState(): EditState {
 			showNames: true,
 		},
 		captions: defaultCaptions(),
+		wordCorrections: {},
 	};
 }
 

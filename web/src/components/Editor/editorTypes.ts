@@ -39,6 +39,7 @@ export interface EditorProject {
   durationMs: number;
   tracks: EditorTrack[];
   edit: { id: string; version: number; state: EditState };
+  edits: { id: string; name: string; kind: string }[];
   /** Frame rate exports are rendered at. */
   fps: number;
   /** Highest export quality the owner's plan allows (short side, px). */

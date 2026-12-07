@@ -2,8 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
 import type { CaptionWord } from "@editor-shared/captions";
+import { correctedWord } from "@editor-shared/captions";
 import { toast } from "@/lib/toast";
 import type { EditorTrack } from "./editorTypes";
+import { useEditStore } from "./editorStore";
 import { isTranscribing, startTranscript, useTranscript } from "./useEditorApi";
 
 /** A transcript word on the take's timeline; `i` is its index in `words`. */
@@ -42,6 +44,7 @@ export function useTranscriptSync(sessionId: string, tracks: EditorTrack[]) {
   const { data, isLoading } = useTranscript(sessionId);
   const queryClient = useQueryClient();
   const [starting, setStarting] = useState(false);
+  const corrections = useEditStore((s) => s.wordCorrections);
 
   useEffect(() => {
     if (!data) return;
@@ -64,8 +67,10 @@ export function useTranscriptSync(sessionId: string, tracks: EditorTrack[]) {
     words.forEach((w, i) => {
       w.i = i;
     });
-    useTranscriptWords.setState({ words });
-  }, [data, tracks]);
+    useTranscriptWords.setState({
+      words: words.map((word) => correctedWord(word, corrections)),
+    });
+  }, [data, tracks, corrections]);
 
   const start = useCallback(async () => {
     setStarting(true);

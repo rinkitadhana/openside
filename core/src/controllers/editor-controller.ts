@@ -5,6 +5,7 @@ import {
 	cancelOrDeleteExport,
 	checkEditorAccess,
 	createExport,
+	createTakeClip,
 	getEditorMedia,
 	getEditorProject,
 	getTrackPeaks,
@@ -72,7 +73,9 @@ export async function getEditorProjectController(
 	try {
 		const sessionId = await authorize(req, res);
 		if (!sessionId) return;
-		const project = await getEditorProject(sessionId);
+		const editId =
+			typeof req.query.edit === "string" ? req.query.edit : undefined;
+		const project = await getEditorProject(sessionId, editId);
 		if (!project) {
 			res
 				.status(404)
@@ -165,6 +168,56 @@ export async function getEditorMediaController(
 	}
 }
 
+export async function createClipController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const { editId, name, startMs, endMs } = req.body ?? {};
+		if (
+			typeof editId !== "string" ||
+			!editId ||
+			typeof name !== "string" ||
+			!name.trim() ||
+			name.length > 80 ||
+			typeof startMs !== "number" ||
+			typeof endMs !== "number"
+		) {
+			res
+				.status(400)
+				.json({
+					success: false,
+					message: "Enter a clip name and select a range.",
+				});
+			return;
+		}
+		const clip = await createTakeClip(
+			sessionId,
+			editId,
+			name.trim(),
+			startMs,
+			endMs,
+		);
+		if (!clip) {
+			res
+				.status(400)
+				.json({
+					success: false,
+					message: "Select a range with playable content.",
+				});
+			return;
+		}
+		res.status(201).json({ success: true, data: clip });
+	} catch (error) {
+		console.error("[API] Failed to create a clip:", error);
+		res
+			.status(500)
+			.json({ success: false, message: "Could not create the clip." });
+	}
+}
+
 export async function createExportController(
 	req: AuthenticatedRequest,
 	res: Response,
@@ -174,7 +227,13 @@ export async function createExportController(
 		if (!sessionId) return;
 		const quality = Number(req.body?.quality);
 		const normalizeAudio = req.body?.normalizeAudio !== false;
-		const result = await createExport(sessionId, { quality, normalizeAudio });
+		const editId =
+			typeof req.body?.editId === "string" ? req.body.editId : undefined;
+		const result = await createExport(sessionId, {
+			quality,
+			normalizeAudio,
+			editId,
+		});
 		if (!result.ok) {
 			const status =
 				result.reason === "NOT_FOUND"
@@ -207,7 +266,9 @@ export async function listExportsController(
 	try {
 		const sessionId = await authorize(req, res);
 		if (!sessionId) return;
-		const exports = await listExports(sessionId);
+		const editId =
+			typeof req.query.edit === "string" ? req.query.edit : undefined;
+		const exports = await listExports(sessionId, editId);
 		res.json({
 			success: true,
 			data: serializeBigInt(exports),

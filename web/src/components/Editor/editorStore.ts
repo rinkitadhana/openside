@@ -37,6 +37,7 @@ interface EditStore extends Edit {
   setTrack: (id: string, patch: Partial<TrackSettings>) => void;
   setCanvas: (patch: Partial<CanvasSettings>) => void;
   setCaptions: (patch: Partial<CaptionSettings>) => void;
+  correctWord: (key: string, value: string) => void;
 }
 
 const cleanTrack = (settings: TrackSettings): TrackSettings | null => {
@@ -59,7 +60,11 @@ export const useEditStore = create<EditStore>()(
       tracks: {},
       canvas: defaultEditState().canvas,
       captions: defaultCaptions(),
-      load: ({ cuts, splits, scenes, tracks, canvas, captions }, durationMs) =>
+      wordCorrections: {},
+      load: (
+        { cuts, splits, scenes, tracks, canvas, captions, wordCorrections },
+        durationMs,
+      ) =>
         set({
           cuts,
           splits,
@@ -67,6 +72,7 @@ export const useEditStore = create<EditStore>()(
           tracks,
           canvas,
           captions: captions ?? defaultCaptions(),
+          wordCorrections: wordCorrections ?? {},
           durationMs,
         }),
       cutRange: (startMs, endMs) =>
@@ -137,16 +143,36 @@ export const useEditStore = create<EditStore>()(
       setCanvas: (patch) => set((s) => ({ canvas: { ...s.canvas, ...patch } })),
       setCaptions: (patch) =>
         set((s) => ({ captions: { ...s.captions, ...patch } })),
+      correctWord: (key, value) =>
+        set((s) => {
+          const text = value.trim().slice(0, 120);
+          if (!text || s.wordCorrections[key] === text) return s;
+          if (
+            !s.wordCorrections[key] &&
+            Object.keys(s.wordCorrections).length >= 2000
+          )
+            return s;
+          return { wordCorrections: { ...s.wordCorrections, [key]: text } };
+        }),
     }),
     {
       // Only the edit is history; durationMs never changes after load.
-      partialize: ({ cuts, splits, scenes, tracks, canvas, captions }) => ({
+      partialize: ({
         cuts,
         splits,
         scenes,
         tracks,
         canvas,
         captions,
+        wordCorrections,
+      }) => ({
+        cuts,
+        splits,
+        scenes,
+        tracks,
+        canvas,
+        captions,
+        wordCorrections,
       }),
       equality: (a, b) =>
         a.cuts === b.cuts &&
@@ -154,7 +180,8 @@ export const useEditStore = create<EditStore>()(
         a.scenes === b.scenes &&
         a.tracks === b.tracks &&
         a.canvas === b.canvas &&
-        a.captions === b.captions,
+        a.captions === b.captions &&
+        a.wordCorrections === b.wordCorrections,
       limit: 200,
     },
   ),
@@ -168,6 +195,7 @@ export const editStateOf = (s: Edit): EditState => ({
   tracks: s.tracks,
   canvas: s.canvas,
   captions: s.captions,
+  wordCorrections: s.wordCorrections,
 });
 
 export { sceneAt } from "./cutMath";
@@ -241,6 +269,7 @@ const editFields = (s: EditStore) => ({
   tracks: s.tracks,
   canvas: s.canvas,
   captions: s.captions,
+  wordCorrections: s.wordCorrections,
 });
 
 export function beginGesture() {

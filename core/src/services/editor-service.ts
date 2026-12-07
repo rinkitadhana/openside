@@ -1,4 +1,5 @@
 import { prisma } from "../db/index.ts";
+import { addCut, keptDuration } from "../editor-shared/cutMath.ts";
 import {
 	type AspectRatio,
 	type CaptionPosition,
@@ -169,7 +170,37 @@ export function parseEditState(input: unknown): EditState | null {
 		captions.highlight = cap.highlight !== false;
 	}
 
-	return { version: 2, cuts, splits, scenes, tracks, canvas, captions };
+	const wordCorrections: EditState["wordCorrections"] = {};
+	if (raw.wordCorrections !== undefined) {
+		if (
+			!raw.wordCorrections ||
+			typeof raw.wordCorrections !== "object" ||
+			Array.isArray(raw.wordCorrections)
+		)
+			return null;
+		const corrections = Object.entries(raw.wordCorrections);
+		if (corrections.length > 2000) return null;
+		for (const [key, value] of corrections) {
+			if (
+				!/^[A-Za-z0-9_-]{1,64}:\d{1,9}:\d{1,9}$/.test(key) ||
+				typeof value !== "string" ||
+				!value.trim() ||
+				value.length > 120
+			)
+				return null;
+			wordCorrections[key] = value.trim();
+		}
+	}
+	return {
+		version: 2,
+		cuts,
+		splits,
+		scenes,
+		tracks,
+		canvas,
+		captions,
+		wordCorrections,
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -379,6 +410,58 @@ export interface StoredEdit {
 	state: EditState;
 }
 
+async function getTakeEdit(
+	sessionId: string,
+	editId?: string,
+): Promise<StoredEdit | null> {
+	if (!editId) return getOrCreateMainEdit(sessionId);
+	const edit = await prisma.edit.findFirst({
+		where: { id: editId, recordingSessionId: sessionId },
+		select: { id: true, version: true, state: true },
+	});
+	return edit
+		? { ...edit, state: parseEditState(edit.state) ?? defaultEditState() }
+		: null;
+}
+
+export async function createTakeClip(
+	sessionId: string,
+	editId: string,
+	name: string,
+	startMs: number,
+	endMs: number,
+): Promise<{ id: string } | null> {
+	const [take, edit] = await Promise.all([
+		loadTakeSources(sessionId),
+		getTakeEdit(sessionId, editId),
+	]);
+	if (
+		!take ||
+		!edit ||
+		!isMs(startMs) ||
+		!isMs(endMs) ||
+		startMs >= endMs ||
+		endMs > take.durationMs
+	)
+		return null;
+	const cuts = addCut(
+		addCut(edit.state.cuts, 0, startMs, take.durationMs),
+		endMs,
+		take.durationMs,
+		take.durationMs,
+	);
+	if (keptDuration(cuts, take.durationMs) <= 0) return null;
+	return prisma.edit.create({
+		data: {
+			recordingSessionId: sessionId,
+			kind: "clip",
+			name,
+			state: { ...edit.state, cuts } as object,
+		},
+		select: { id: true },
+	});
+}
+
 /** The take's main edit, created on first open. */
 export async function getOrCreateMainEdit(
 	sessionId: string,
@@ -460,6 +543,7 @@ export interface EditorProject {
 	maxQuality: number;
 	tracks: EditorTrack[];
 	edit: StoredEdit;
+	edits: { id: string; name: string; kind: string }[];
 }
 
 export const EXPORT_QUALITIES = [720, 1080, 2160] as const;
@@ -513,14 +597,21 @@ const toEditorTrack = async (track: TrackSource): Promise<EditorTrack> => {
 
 export async function getEditorProject(
 	sessionId: string,
+	editId?: string,
 ): Promise<EditorProject | null> {
 	const take = await loadTakeSources(sessionId);
 	if (!take) return null;
 	const [tracks, edit, maxQuality] = await Promise.all([
 		Promise.all(take.tracks.map(toEditorTrack)),
-		getOrCreateMainEdit(sessionId),
+		getTakeEdit(sessionId, editId),
 		maxExportQuality(take),
 	]);
+	if (!edit) return null;
+	const edits = await prisma.edit.findMany({
+		where: { recordingSessionId: sessionId },
+		select: { id: true, name: true, kind: true },
+		orderBy: { createdAt: "asc" },
+	});
 	// Drop settings for tracks that no longer exist (a re-finalized output).
 	const ids = new Set(tracks.map((t) => t.id));
 	for (const id of Object.keys(edit.state.tracks)) {
@@ -535,6 +626,7 @@ export async function getEditorProject(
 		maxQuality,
 		tracks,
 		edit,
+		edits,
 	};
 }
 
@@ -613,7 +705,7 @@ export type CreateExportResult =
 
 export async function createExport(
 	sessionId: string,
-	options: { quality: number; normalizeAudio: boolean },
+	options: { quality: number; normalizeAudio: boolean; editId?: string },
 ): Promise<CreateExportResult> {
 	const take = await loadTakeSources(sessionId);
 	if (!take)
@@ -637,7 +729,9 @@ export async function createExport(
 		};
 	}
 
-	const edit = await getOrCreateMainEdit(sessionId);
+	const edit = await getTakeEdit(sessionId, options.editId);
+	if (!edit)
+		return { ok: false, reason: "NOT_FOUND", message: "Edit not found." };
 	const active = await prisma.editExport.count({
 		where: { editId: edit.id, status: { in: ["QUEUED", "RENDERING"] } },
 	});
@@ -711,7 +805,10 @@ const safeName = (title: string) =>
  *  redeploy, or no export worker deployed at all). */
 const STALE_EXPORT_MS = 45 * 60 * 1000;
 
-export async function listExports(sessionId: string): Promise<ExportSummary[]> {
+export async function listExports(
+	sessionId: string,
+	editId?: string,
+): Promise<ExportSummary[]> {
 	// Every finished chunk bumps updatedAt, so an old one means nobody's on it.
 	await prisma.editExport.updateMany({
 		where: {
@@ -728,7 +825,10 @@ export async function listExports(sessionId: string): Promise<ExportSummary[]> {
 	const [rows, session] = await Promise.all([
 		prisma.editExport.findMany({
 			where: {
-				edit: { recordingSessionId: sessionId, kind: "main" },
+				edit: {
+					recordingSessionId: sessionId,
+					...(editId ? { id: editId } : { kind: "main" }),
+				},
 				status: { not: "CANCELED" },
 			},
 			orderBy: { createdAt: "desc" },

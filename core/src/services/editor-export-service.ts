@@ -33,6 +33,7 @@ import {
 	CAPTION_MAX_CHARS,
 	type CaptionCue,
 	buildCaptionCues,
+	correctedWord,
 } from "../editor-shared/captions.ts";
 import { type Tile, fitRect, unitScale } from "../editor-shared/layout.ts";
 import { ASPECT_SIZE } from "../editor-shared/layout.ts";
@@ -188,7 +189,7 @@ export async function renderExport(
 		if (edit.captions.enabled) {
 			const words = await loadTakeWords(take.sessionId, take.tracks);
 			cues = buildCaptionCues(
-				words,
+				words.map((word) => correctedWord(word, edit.wordCorrections)),
 				planTimeMapper(plan),
 				CAPTION_MAX_CHARS[edit.canvas.aspect],
 			);

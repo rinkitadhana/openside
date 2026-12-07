@@ -21,6 +21,18 @@ export interface CaptionWord {
 	trackId: string;
 }
 
+export function captionWordKey(word: CaptionWord): string {
+	return `${word.trackId}:${Math.round(word.startMs)}:${Math.round(word.endMs)}`;
+}
+
+export function correctedWord<T extends CaptionWord>(
+	word: T,
+	corrections: Record<string, string>,
+): T {
+	const text = corrections[captionWordKey(word)];
+	return text === undefined ? word : { ...word, text };
+}
+
 /** One caption on screen, in OUTPUT time (after cuts). */
 export interface CaptionCue {
 	startMs: number;

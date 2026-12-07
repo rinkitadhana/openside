@@ -143,10 +143,12 @@ const ExportRow = ({
  */
 const ExportPanel = ({
   sessionId,
+  editId,
   maxQuality,
   flush,
 }: {
   sessionId: string;
+  editId: string;
   maxQuality: number;
   flush: () => Promise<boolean>;
 }) => {
@@ -156,7 +158,7 @@ const ExportPanel = ({
   const [starting, setStarting] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
-  const { data: exports = [] } = useExports(sessionId);
+  const { data: exports = [] } = useExports(sessionId, editId);
   const active = exports.find(isActiveExport);
   const cuts = useEditStore((s) => s.cuts);
   const durationMs = useEditStore((s) => s.durationMs);
@@ -186,7 +188,7 @@ const ExportPanel = ({
         toast.error("Save your edit first - it couldn't be saved.");
         return;
       }
-      await startExport(sessionId, { quality, normalizeAudio });
+      await startExport(sessionId, { quality, normalizeAudio, editId });
       await queryClient.invalidateQueries({
         queryKey: ["editor-exports", sessionId],
       });
