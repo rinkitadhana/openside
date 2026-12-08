@@ -526,9 +526,21 @@ model Edit {
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
-  exports EditExport[]
+  exports   EditExport[]
+  revisions EditRevision[]
 
   @@index([recordingSessionId, kind])
+}
+
+/// Previous documents for an edit. The active document lives on Edit.
+model EditRevision {
+  editId    String
+  edit      Edit     @relation(fields: [editId], references: [id], onDelete: Cascade)
+  version   Int
+  state     Json
+  savedAt   DateTime
+
+  @@id([editId, version])
 }
 
 /// One rendered file of an Edit. The render runs on the export worker; the
@@ -557,9 +569,32 @@ model EditExport {
   finishedAt DateTime?
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
+  review     EditReview?
 
   @@index([editId, createdAt])
   @@index([status])
+}
+
+/// A review belongs to one immutable render. Rotating its token preserves the thread.
+model EditReview {
+  id         String          @id @default(cuid())
+  exportId   String          @unique
+  export     EditExport      @relation(fields: [exportId], references: [id], onDelete: Cascade)
+  token      String?         @unique
+  createdAt  DateTime        @default(now())
+  comments   EditReviewComment[]
+}
+
+model EditReviewComment {
+  id         String     @id @default(cuid())
+  reviewId   String
+  review     EditReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  authorName String
+  text       String
+  timeMs     Int
+  createdAt  DateTime   @default(now())
+
+  @@index([reviewId, createdAt])
 }
 
 enum ExportStatus {

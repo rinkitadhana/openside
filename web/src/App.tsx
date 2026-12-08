@@ -29,6 +29,7 @@ const DashboardSettingsPage = lazy(
 const ScreenRecorderPage = lazy(() => import("@/pages/ScreenRecorderPage"));
 const SharedRecordingPage = lazy(() => import("@/pages/SharedRecordingPage"));
 const EditorPage = lazy(() => import("@/pages/EditorPage"));
+const EditReviewPage = lazy(() => import("@/pages/EditReviewPage"));
 const MeetingEndedPage = lazy(() => import("@/pages/MeetingEndedPage"));
 const RoomPage = lazy(() => import("@/pages/RoomPage"));
 const SocketProvider = lazy(() =>
@@ -130,6 +131,7 @@ const App = () => {
       {/* Public share link - no ProtectedRoute: the token is the credential.
           Must stay above /:roomId, which would otherwise swallow it. */}
       <Route path="/share/:token" element={<SharedRecordingPage />} />
+      <Route path="/review/:token" element={<EditReviewPage />} />
       <Route
         path="/:roomId"
         element={

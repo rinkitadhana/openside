@@ -9,6 +9,7 @@ import {
 } from "react-icons/fi";
 import PricingModal from "@/components/Dashboard/PricingModal";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import EditReviewPanel from "@/components/Editor/EditReviewPanel";
 import EditorCanvas from "@/components/Editor/EditorCanvas";
 import EditorPanels from "@/components/Editor/EditorPanels";
 import EditorTimeline from "@/components/Editor/EditorTimeline";
@@ -129,7 +130,11 @@ function useShortcuts(
 ) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isTyping(e.target)) return;
+      if (
+        e.defaultPrevented ||
+        isTyping(e.target) ||
+        (e.target instanceof HTMLElement && e.target.closest("dialog[open]"))
+      ) return;
       if (e.key === " " && e.target instanceof HTMLButtonElement) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
@@ -379,6 +384,12 @@ const Editor = ({
             <span className="hidden sm:inline">Transcript</span>
           </button>
           <AspectSwitch />
+          <EditReviewPanel
+            sessionId={project.sessionId}
+            editId={project.edit.id}
+            flush={flush}
+            onOpen={playback.pause}
+          />
           <ExportPanel
             sessionId={project.sessionId}
             editId={project.edit.id}
