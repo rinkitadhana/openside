@@ -5,7 +5,7 @@ import {
   layerBox,
   layerFontSize,
 } from "@editor-shared/layers";
-import type { EditLayer } from "@editor-shared/types";
+import { DEFAULT_CAPTION_HIGHLIGHT, type EditLayer } from "@editor-shared/types";
 import {
   buildCaptionCues,
   CAPTION_MAX_CHARS,
@@ -45,9 +45,6 @@ function loadCaptionFont() {
     .catch(() => undefined);
   return captionFont;
 }
-
-/** Same yellow as the export's highlight. */
-const HIGHLIGHT = "#FFD60A";
 
 /** Draw one caption like the export's ASS style does. */
 function drawCaption(
@@ -121,7 +118,10 @@ function drawCaption(
         ctx.strokeStyle = "#000000";
         ctx.strokeText(word.text, x, baseline);
       }
-      ctx.fillStyle = word.index === active ? HIGHLIGHT : "#ffffff";
+      ctx.fillStyle =
+        word.index === active
+          ? settings.highlightColor ?? DEFAULT_CAPTION_HIGHLIGHT
+          : "#ffffff";
       ctx.fillText(word.text, x, baseline);
       x += word.width + space;
     }

@@ -53,6 +53,9 @@ export interface CanvasSettings {
 
 export type CaptionStyle = "outline" | "box";
 export type CaptionPosition = "bottom" | "middle" | "top";
+export const DEFAULT_CAPTION_HIGHLIGHT = "#ffd60a";
+export const MAX_EDIT_LAYERS = 12;
+export const MAX_BRAND_LOGO_BYTES = 512 * 1024;
 
 /** Burned-in captions, made from the transcript. */
 export interface CaptionSettings {
@@ -63,6 +66,7 @@ export interface CaptionSettings {
 	size: number;
 	/** Color the word being spoken. */
 	highlight: boolean;
+	highlightColor?: string;
 }
 
 export interface EditState {

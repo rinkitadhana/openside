@@ -14,9 +14,11 @@ import {
 	startTranscriptController,
 } from "../controllers/editor-controller";
 import { authMiddleware } from "../middlewares/auth-middleware";
+import brandPresetRouter from "./brand-preset-route.ts";
 
 const router = express.Router();
 
+router.use("/:sessionId/brand-presets", brandPresetRouter);
 router.get("/:sessionId", authMiddleware, getEditorProjectController);
 router.put("/:sessionId/edit", authMiddleware, saveEditController);
 router.post("/:sessionId/clips", authMiddleware, createClipController);

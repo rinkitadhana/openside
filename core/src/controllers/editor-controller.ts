@@ -35,10 +35,10 @@ const ACCESS_ERRORS = {
 } as const;
 
 /** Auth and ownership check shared by every editor route. */
-async function authorize(
+export async function authorizeEditorContext(
 	req: AuthenticatedRequest,
 	res: Response,
-): Promise<string | null> {
+): Promise<{ sessionId: string; userId: string } | null> {
 	if (!req.user) {
 		res.status(401).json({
 			success: false,
@@ -68,7 +68,11 @@ async function authorize(
 		});
 		return null;
 	}
-	return sessionId;
+	return { sessionId, userId: user.id };
+}
+
+async function authorize(req: AuthenticatedRequest, res: Response) {
+	return (await authorizeEditorContext(req, res))?.sessionId ?? null;
 }
 
 export async function getEditorProjectController(

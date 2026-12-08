@@ -34,10 +34,21 @@ export function validEditorAsset(mime: unknown, size: unknown): mime is string {
 export async function editorAssetKey(
 	sessionId: string,
 	assetId: string,
+	ownerId?: string,
 ): Promise<string | null> {
 	if (!/^[a-f0-9]{32}$/.test(assetId)) return null;
 	const session = await prisma.recordingSession.findUnique({
-		where: { id: sessionId },
+		where: {
+			id: sessionId,
+			...(ownerId
+				? {
+						OR: [
+							{ source: "SPACE", space: { hostId: ownerId } },
+							{ source: "SCREEN_RECORDER", userId: ownerId },
+						],
+					}
+				: {}),
+		},
 		select: { id: true, source: true, spaceId: true, userId: true },
 	});
 	const prefix = session && sessionStoragePrefix(session);

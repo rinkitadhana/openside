@@ -20,9 +20,11 @@ import {
 } from "react-icons/fi";
 import { useStore } from "zustand";
 import { suggestHighlights } from "@editor-shared/highlights";
+import { DEFAULT_CAPTION_HIGHLIGHT } from "@editor-shared/types";
 import Switch from "@/components/shared/ui/switch";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
+import BrandPresets from "./BrandPresets";
 import MediaPanel from "./MediaPanel";
 import { findFillerCuts, findPauses, smartScenes } from "./autoEdit";
 import { cutAt, formatTime, keptDuration } from "./cutMath";
@@ -314,11 +316,14 @@ const ASPECTS: { id: AspectRatio; label: string; hint: string }[] = [
   { id: "9:16", label: "9:16", hint: "Shorts" },
 ];
 
-const DesignPanel = () => {
+const DesignPanel = ({ sessionId }: { sessionId: string }) => {
   const canvas = useEditStore((s) => s.canvas);
   const setCanvas = useEditStore((s) => s.setCanvas);
   return (
     <>
+      <Section title="Brand presets">
+        <BrandPresets sessionId={sessionId} />
+      </Section>
       <Section title="Aspect ratio">
         <div className="grid grid-cols-3 gap-2">
           {ASPECTS.map((a) => (
@@ -588,6 +593,17 @@ const CaptionsPanel = ({ transcript }: { transcript: TranscriptState }) => {
                   onChange={(highlight) => setCaptions({ highlight })}
                 />
               </div>
+              {captions.highlight && (
+                <label className="flex items-center justify-between text-[11px] text-fg-muted">
+                  <span>Highlight color</span>
+                  <input
+                    type="color"
+                    value={captions.highlightColor ?? DEFAULT_CAPTION_HIGHLIGHT}
+                    onChange={(event) => setCaptions({ highlightColor: event.target.value })}
+                    className="h-7 w-10 cursor-pointer rounded border border-border bg-muted p-1"
+                  />
+                </label>
+              )}
             </div>
           </Section>
         </>
@@ -924,7 +940,7 @@ const EditorPanels = ({
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {panel === "layout" && <LayoutPanel tracks={tracks} />}
-            {panel === "design" && <DesignPanel />}
+            {panel === "design" && <DesignPanel sessionId={sessionId} />}
             {panel === "tracks" && <TracksPanel tracks={tracks} />}
             {panel === "captions" && <CaptionsPanel transcript={transcript} />}
             {panel === "media" && (

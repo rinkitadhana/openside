@@ -54,6 +54,24 @@ model User {
   usagePeriods      UsagePeriod[]
   selfHostConfig    SelfHostConfig?
   recordingComments RecordingComment[]
+  brandPresets      BrandPreset[]
+}
+
+model BrandPreset {
+  id                    String   @id @default(cuid())
+  ownerId               String
+  owner                 User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name                  String
+  aspect                String
+  background            String
+  captionStyle          String
+  captionHighlightColor String
+  logo                  Bytes?
+  logoMime              String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([ownerId, createdAt])
 }
 
 enum PlanType {
