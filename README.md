@@ -120,6 +120,8 @@ app.
 - A **Cloudflare R2** bucket (S3-compatible) for output storage
 - A **Clerk** application for auth
 
+For guest recording requests, add `If-None-Match` to the R2 bucket CORS policy's allowed upload headers for both managed and self-hosted storage.
+
 ### 1. Clone & install
 
 ```bash

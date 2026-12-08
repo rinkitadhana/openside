@@ -1,6 +1,6 @@
 import { Clapperboard } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { backdropMotion, panelMotion, usePresence } from "@/hooks/usePresence";
 import {
   FiCalendar,
@@ -11,6 +11,7 @@ import {
   FiEye,
   FiFilter,
   FiFolder,
+  FiLink2,
   FiLoader,
   FiMonitor,
   FiShare2,
@@ -1425,6 +1426,15 @@ const RecordingsLibrary = () => {
         </div>
         {/* Always shown, even before the first recording. */}
         <div className="flex shrink-0 items-center gap-2">
+          <Link
+            to="/dashboard/project/requests"
+            aria-label="Recording requests"
+            title="Recording requests"
+            className="flex h-9 w-9 items-center justify-center gap-2 rounded-md border border-border bg-muted text-sm font-medium text-foreground transition-opacity hover:opacity-80 sm:w-auto sm:px-3"
+          >
+            <FiLink2 size={14} />
+            <span className="hidden sm:inline">Requests</span>
+          </Link>
           <UploadVideoButton variant="brand" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { type RecordingType, prisma } from "../db/index.ts";
+import { type Prisma, type RecordingType, prisma } from "../db/index.ts";
 import {
 	clampAudioSampleRate,
 	clampFps,
@@ -1569,6 +1569,10 @@ export async function reconcileStaleRecordingSessions(): Promise<void> {
 			status: { in: ["STOPPED", "PROCESSING", "READY", "FAILED"] },
 			stoppedAt: { lte: cutoff },
 			participantRecordings: { some: staleTrack },
+			OR: [
+				{ requestSubmission: null },
+				{ requestSubmission: { submittedAt: { not: null } } },
+			],
 		},
 		select: {
 			id: true,
@@ -2510,15 +2514,18 @@ export class UploadTooLargeError extends Error {
 	}
 }
 
-export async function startScreenUploadSession(data: {
-	userId: string;
-	spaceRecordingSessionId: string;
-	title: string;
-	container: string;
-	sizeBytes: number;
-	width?: number | null;
-	height?: number | null;
-}) {
+export async function startScreenUploadSession(
+	data: {
+		userId: string;
+		spaceRecordingSessionId: string;
+		title: string;
+		container: string;
+		sizeBytes: number;
+		width?: number | null;
+		height?: number | null;
+	},
+	db: Prisma.TransactionClient = prisma,
+) {
 	const { userId, spaceRecordingSessionId, title, container } = data;
 
 	const selfHosted = await isSelfHostActive(userId);
@@ -2530,7 +2537,7 @@ export async function startScreenUploadSession(data: {
 	}
 	const now = new Date();
 
-	return await prisma.recordingSession.create({
+	return await db.recordingSession.create({
 		data: {
 			source: "SCREEN_RECORDER",
 			uploaded: true,
@@ -2741,7 +2748,14 @@ export async function recordSharedView(
 /** List a user's screen recordings, newest first. */
 export async function listScreenRecordings(userId: string) {
 	return await prisma.recordingSession.findMany({
-		where: { source: "SCREEN_RECORDER", userId },
+		where: {
+			source: "SCREEN_RECORDER",
+			userId,
+			OR: [
+				{ requestSubmission: null },
+				{ requestSubmission: { submittedAt: { not: null } } },
+			],
+		},
 		select: {
 			id: true,
 			title: true,
