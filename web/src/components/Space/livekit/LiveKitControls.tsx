@@ -11,6 +11,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type Ref,
 } from "react";
 import {
   ConnectionState,
@@ -43,6 +44,7 @@ import {
   Minimize,
   Pause,
   Play,
+  ScrollText,
   ScanFace,
   SmilePlus,
   X,
@@ -200,6 +202,9 @@ interface LiveKitControlsProps {
   toggleSidebar: (sidebarType: SidebarType) => void;
   usingHeadphones: boolean;
   onHeadphonesChange: (usingHeadphones: boolean) => void;
+  teleprompterOpen: boolean;
+  onToggleTeleprompter: () => void;
+  optionsButtonRef: Ref<HTMLButtonElement>;
 }
 
 const getParticipantAvatar = (participant: Participant): string => {
@@ -723,7 +728,11 @@ const LiveKitControls = ({
   toggleSidebar,
   usingHeadphones,
   onHeadphonesChange,
+  teleprompterOpen,
+  onToggleTeleprompter,
+  optionsButtonRef,
 }: LiveKitControlsProps) => {
+  const openingTeleprompter = useRef(false);
   const [pendingExitAction, setPendingExitAction] = useState<ExitAction>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1690,8 +1699,9 @@ const LiveKitControls = ({
           <button
             type="button"
             disabled={isStartingMedia}
+            ref={optionsButtonRef}
             className={cn(
-              "flex items-center justify-center border border-call-border p-3 rounded-xl text-lg font-medium cursor-pointer transition-all duration-200 hover:bg-muted",
+              "flex items-center justify-center border border-call-border p-3 rounded-xl text-lg font-medium cursor-pointer transition-all duration-200 hover:bg-muted max-md:size-10 max-md:p-0",
               isOptionsMenuOpen ? "bg-muted" : "bg-primary",
               isStartingMedia && DISABLED_CONTROL_CLASS,
             )}
@@ -1706,6 +1716,11 @@ const LiveKitControls = ({
           side="top"
           sideOffset={8}
           className="min-w-[200px] rounded-xl border-call-border bg-call-background p-1"
+          onCloseAutoFocus={(event) => {
+            if (!openingTeleprompter.current) return;
+            event.preventDefault();
+            openingTeleprompter.current = false;
+          }}
         >
           <DropdownMenuItem
             onSelect={toggleFullscreen}
@@ -1721,6 +1736,18 @@ const LiveKitControls = ({
             <FiSettings />
             Settings
           </DropdownMenuItem>
+          {isHost && (
+            <DropdownMenuItem
+              onSelect={() => {
+                openingTeleprompter.current = !teleprompterOpen;
+                onToggleTeleprompter();
+              }}
+              className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm focus:bg-primary-hover"
+            >
+              <ScrollText size={16} />
+              {teleprompterOpen ? "Hide teleprompter" : "Teleprompter"}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <p
@@ -2266,12 +2293,10 @@ const LiveKitControls = ({
           : undefined,
         anchorRef: setCameraAnchor,
       })}
-      {/* Screen share is effectively unsupported in phone browsers, and the
-          theme/fullscreen options are non-essential - both give up their slot
-          on small screens so the core controls fit. */}
+      {/* Mobile hosts still need the call options to open the teleprompter. */}
       <div className="max-md:hidden">{renderScreenShareControl()}</div>
       {renderReactionsControl()}
-      <div className="max-md:hidden">{renderOptionsControl()}</div>
+      <div className={cn(!isHost && "max-md:hidden")}>{renderOptionsControl()}</div>
       <div className="h-8 border-r border-primary-border mx-1 mb-4.5 max-md:hidden" />
       {renderEndControl()}
     </div>
