@@ -1,4 +1,5 @@
 import type { Response } from "express";
+import { isEditorExportFormat } from "../editor-shared/exportFormats.ts";
 import type { AuthenticatedRequest } from "../middlewares/auth-middleware";
 import { findOrCreateUser } from "../services/auth-service";
 import {
@@ -269,11 +270,22 @@ export async function createExportController(
 	try {
 		const sessionId = await authorize(req, res);
 		if (!sessionId) return;
+		const format: unknown =
+			req.body?.format === undefined ? "mp4" : req.body.format;
+		if (!isEditorExportFormat(format)) {
+			res.status(400).json({
+				success: false,
+				data: null,
+				message: "Choose MP4, WAV, or MP3 for the export format.",
+			});
+			return;
+		}
 		const quality = Number(req.body?.quality);
 		const normalizeAudio = req.body?.normalizeAudio !== false;
 		const editId =
 			typeof req.body?.editId === "string" ? req.body.editId : undefined;
 		const result = await createExport(sessionId, {
+			format,
 			quality,
 			normalizeAudio,
 			editId,

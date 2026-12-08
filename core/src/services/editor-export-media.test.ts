@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -13,11 +13,111 @@ import { defaultEditState } from "../editor-shared/types.ts";
 import { buildAss } from "../lib/captions-ass.ts";
 import { ffmpegPath } from "../lib/ffmpeg-path.ts";
 import { runFfmpeg } from "../lib/ffmpeg-run.ts";
+import { probeMedia } from "../lib/video-geometry.ts";
 import {
 	planChunks,
 	renderAudio,
 	renderChunk,
 } from "./editor-export-service.ts";
+import type { TrackSource } from "./editor-service.ts";
+
+test("WAV and MP3 render the edited samples as 48 kHz audio-only files", async () => {
+	const dir = await mkdtemp(path.join(tmpdir(), "openside-audio-export-"));
+	try {
+		const source = path.join(dir, "source.wav");
+		await runFfmpeg([
+			"-v",
+			"error",
+			"-f",
+			"lavfi",
+			"-i",
+			"aevalsrc=if(between(t\\,1\\,2)\\,0\\,0.4*sin(2*PI*440*t)):s=48000:d=3",
+			"-c:a",
+			"pcm_s16le",
+			source,
+		]);
+		const track: TrackSource = {
+			id: "host",
+			name: "Host",
+			avatar: null,
+			hasAudio: true,
+			hasVideo: false,
+			isScreenShare: false,
+			offsetMs: 0,
+			durationMs: 3000,
+			width: null,
+			height: null,
+			fps: null,
+			mimeType: "audio/wav",
+			masterKey: source,
+			audioKey: source,
+			audioOffsetMs: 0,
+			fileSize: null,
+		};
+		const inputs = new Map([
+			[track.id, { track, url: source, audioUrl: source, width: 0, height: 0 }],
+		]);
+		const edit = defaultEditState();
+		edit.cuts = [{ id: "remove-silence", startMs: 1000, endMs: 2000 }];
+		const plan = buildRenderPlan(edit, [track], 3000, 24, {
+			width: 160,
+			height: 90,
+		});
+		const params = {
+			dir,
+			plan,
+			edit,
+			inputs,
+			layerInputs: new Map(),
+			normalize: false,
+		};
+		for (const format of ["wav", "mp3"] as const) {
+			const output = path.join(dir, `export.${format}`);
+			await renderAudio({
+				...params,
+				output,
+				format,
+				normalize: format === "mp3",
+			});
+			const header = (await readFile(output)).subarray(0, 4).toString("ascii");
+			assert.ok(
+				format === "wav" ? header === "RIFF" : header.startsWith("ID3"),
+			);
+			const probe = await probeMedia(output);
+			assert.equal(probe.hasVideo, false);
+			assert.equal(probe.hasAudio, true);
+			assert.equal(probe.sampleRate, 48000);
+			assert.equal(probe.channels, 2);
+			const pcm = execFileSync(ffmpegPath, [
+				"-v",
+				"error",
+				"-i",
+				output,
+				"-f",
+				"s16le",
+				"pipe:1",
+			]);
+			assert.equal(pcm.length, 48000 * 2 * 2 * 2);
+			for (const from of [48000 / 2, 48000 * 1.5]) {
+				const samples = Array.from({ length: 256 }, (_, i) =>
+					pcm.readInt16LE((from + i) * 4),
+				);
+				assert.ok(samples.some((sample) => Math.abs(sample) > 1000));
+			}
+		}
+		edit.tracks.host = { muted: true };
+		await assert.rejects(
+			renderAudio({
+				...params,
+				output: path.join(dir, "muted.wav"),
+				format: "wav",
+			}),
+			/no audible audio/,
+		);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
 
 test("media export renders its timed text, image, video, and music layers", async () => {
 	const dir = await mkdtemp(path.join(tmpdir(), "openside-export-test-"));

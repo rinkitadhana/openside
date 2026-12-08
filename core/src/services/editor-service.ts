@@ -1,6 +1,13 @@
 import { prisma } from "../db/index.ts";
 import { addCut, keptDuration } from "../editor-shared/cutMath.ts";
+import {
+	NO_AUDIBLE_EXPORT_AUDIO,
+	hasRetainedMusic,
+	hasRetainedTrackAudio,
+} from "../editor-shared/exportAudio.ts";
+import type { EditorExportFormat } from "../editor-shared/exportFormats.ts";
 import { LAYER_POSITIONS } from "../editor-shared/layers.ts";
+import { buildRenderPlan } from "../editor-shared/timeline.ts";
 import {
 	type AspectRatio,
 	type CaptionPosition,
@@ -824,8 +831,15 @@ export type CreateExportResult =
 
 export async function createExport(
 	sessionId: string,
-	options: { quality: number; normalizeAudio: boolean; editId?: string },
+	options: {
+		format?: EditorExportFormat;
+		quality?: number;
+		normalizeAudio: boolean;
+		editId?: string;
+	},
 ): Promise<CreateExportResult> {
+	const format = options.format ?? "mp4";
+	const quality = options.quality ?? Number.NaN;
 	const take = await loadTakeSources(sessionId);
 	if (!take)
 		return { ok: false, reason: "NOT_FOUND", message: "Recording not found!" };
@@ -836,70 +850,110 @@ export async function createExport(
 			message: "This recording has no finished tracks yet!",
 		};
 	}
-	const maxQuality = await maxExportQuality(take);
-	if (
-		!(EXPORT_QUALITIES as readonly number[]).includes(options.quality) ||
-		options.quality > maxQuality
-	) {
-		return {
-			ok: false,
-			reason: "QUALITY",
-			message: `Your plan exports up to ${maxQuality}p.`,
-		};
+	if (format === "mp4") {
+		const maxQuality = await maxExportQuality(take);
+		if (
+			!(EXPORT_QUALITIES as readonly number[]).includes(quality) ||
+			quality > maxQuality
+		) {
+			return {
+				ok: false,
+				reason: "QUALITY",
+				message: `Your plan exports up to ${maxQuality}p.`,
+			};
+		}
 	}
 
 	const edit = await getTakeEdit(sessionId, options.editId);
 	if (!edit)
 		return { ok: false, reason: "NOT_FOUND", message: "Edit not found." };
-	const active = await prisma.editExport.count({
-		where: { editId: edit.id, status: { in: ["QUEUED", "RENDERING"] } },
-	});
-	if (active >= MAX_ACTIVE_EXPORTS) {
-		return {
-			ok: false,
-			reason: "BUSY",
-			message: "Wait for the current exports to finish first.",
-		};
+	if (format !== "mp4") {
+		const plan = buildRenderPlan(
+			edit.state,
+			take.tracks,
+			take.durationMs,
+			take.fps,
+			{
+				width: 1920,
+				height: 1080,
+			},
+		);
+		if (
+			!hasRetainedMusic(plan) &&
+			!take.tracks.some((track) =>
+				hasRetainedTrackAudio(plan, edit.state, track),
+			)
+		) {
+			return { ok: false, reason: "EMPTY", message: NO_AUDIBLE_EXPORT_AUDIO };
+		}
 	}
-
-	const limits = await sessionOutputLimits({
-		spaceId: take.spaceId,
-		userId: take.userId,
-		selfHosted: take.selfHosted,
-	});
-	const row = await prisma.editExport.create({
-		data: {
-			editId: edit.id,
-			quality: options.quality,
-			editVersion: edit.version,
-			// Freeze the edit: later changes don't alter a render in flight.
-			state: edit.state as object,
-			normalizeAudio: options.normalizeAudio,
-			watermark: limits.watermark,
+	const watermark =
+		format === "mp4" &&
+		(
+			await sessionOutputLimits({
+				spaceId: take.spaceId,
+				userId: take.userId,
+				selfHosted: take.selfHosted,
+			})
+		).watermark;
+	const reservation = await prisma.$transaction(
+		async (tx): Promise<CreateExportResult> => {
+			// All formats share one admission limit, including concurrent requests.
+			const [target] = await tx.$queryRaw<{ id: string }[]>`
+			SELECT "id" FROM "Edit" WHERE "id" = ${edit.id} FOR UPDATE
+		`;
+			if (!target)
+				return { ok: false, reason: "NOT_FOUND", message: "Edit not found." };
+			const active = await tx.editExport.count({
+				where: { editId: edit.id, status: { in: ["QUEUED", "RENDERING"] } },
+			});
+			if (active >= MAX_ACTIVE_EXPORTS) {
+				return {
+					ok: false,
+					reason: "BUSY",
+					message: "Wait for the current exports to finish first.",
+				};
+			}
+			const row = await tx.editExport.create({
+				data: {
+					editId: edit.id,
+					format,
+					quality: format === "mp4" ? quality : null,
+					editVersion: edit.version,
+					// Freeze the edit: later changes don't alter a render in flight.
+					state: edit.state as object,
+					normalizeAudio: options.normalizeAudio,
+					watermark,
+				},
+				select: { id: true },
+			});
+			return { ok: true, exportId: row.id };
 		},
-		select: { id: true },
-	});
+	);
+	if (!reservation.ok) return reservation;
+	const { exportId } = reservation;
 
 	if (isQueueConfigured()) {
 		try {
-			await enqueueExport(row.id);
+			await enqueueExport(exportId);
 		} catch (error) {
 			// The maintenance sweep (or a retry) can pick a queued row up later.
-			console.error(`[Editor] export enqueue failed for ${row.id}:`, error);
+			console.error(`[Editor] export enqueue failed for ${exportId}:`, error);
 		}
 	} else {
 		// Local dev without Redis: render here.
 		const { renderExport } = await import("./editor-export-service.ts");
-		void renderExport(row.id).catch((error) =>
-			console.error(`[Editor] export ${row.id} failed:`, error),
+		void renderExport(exportId).catch((error) =>
+			console.error(`[Editor] export ${exportId} failed:`, error),
 		);
 	}
-	return { ok: true, exportId: row.id };
+	return reservation;
 }
 
 export interface ExportSummary {
 	id: string;
-	quality: number;
+	format: EditorExportFormat;
+	quality: number | null;
 	status: string;
 	progress: number;
 	editVersion: number;
@@ -952,6 +1006,7 @@ export async function listExports(
 			},
 			orderBy: { createdAt: "desc" },
 			take: 20,
+			include: { edit: { select: { kind: true, name: true } } },
 		}),
 		prisma.recordingSession.findUnique({
 			where: { id: sessionId },
@@ -962,6 +1017,7 @@ export async function listExports(
 	return Promise.all(
 		rows.map(async (row) => ({
 			id: row.id,
+			format: row.format,
 			quality: row.quality,
 			status: row.status,
 			progress: row.progress,
@@ -970,13 +1026,21 @@ export async function listExports(
 			height: row.height,
 			durationMs: row.durationMs,
 			fileSize: row.fileSize?.toString() ?? null,
-			error: row.status === "FAILED" ? "The render failed." : null,
+			error:
+				row.status === "FAILED"
+					? row.error === NO_AUDIBLE_EXPORT_AUDIO
+						? row.error
+						: "The render failed."
+					: null,
 			createdAt: row.createdAt,
 			finishedAt: row.finishedAt,
 			downloadUrl:
 				row.status === "READY" && row.outputKey
 					? await presignGet(row.outputKey, {
-							downloadName: `${title}-${row.quality}p.mp4`,
+							downloadName:
+								row.format === "mp4"
+									? `${title}-${row.quality}p.mp4`
+									: `${row.edit.kind === "clip" ? safeName(row.edit.name) : title}.${row.format}`,
 						})
 					: null,
 		})),
