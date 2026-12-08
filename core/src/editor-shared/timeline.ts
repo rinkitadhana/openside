@@ -1,8 +1,8 @@
 import { keptRanges, sceneAt } from "./cutMath";
 import { layerAt } from "./layers";
 import { type Tile, layoutScene, visibleTracks } from "./layout";
-import type { EditLayer, EditState, LayoutTrack, Scene } from "./types";
 import { clipAt } from "./trackClips";
+import type { EditLayer, EditState, LayoutTrack, Scene } from "./types";
 
 /**
  * A stretch of the final video whose picture layout doesn't change: one kept

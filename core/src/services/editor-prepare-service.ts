@@ -22,11 +22,11 @@ import { ffmpegPath, withThreadLimit } from "../lib/ffmpeg-path.ts";
 import { runFfmpeg } from "../lib/ffmpeg-run.ts";
 import { enqueueEditorPrepare, isQueueConfigured } from "../lib/queue.ts";
 import { probeMedia } from "../lib/video-geometry.ts";
-import { sessionEditorAllowed } from "./entitlements-service.ts";
 import {
 	loadScreenEditorTracks,
 	screenEditorSessionId,
 } from "./editor-screen-source.ts";
+import { sessionEditorAllowed } from "./entitlements-service.ts";
 import { objectExists, presignGet, putFileObject } from "./storage-service.ts";
 
 export const PEAKS_PER_SECOND = 25;

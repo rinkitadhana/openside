@@ -27,13 +27,13 @@ import {
 	whisperTranscribe,
 } from "../lib/groq.ts";
 import { enqueueTranscribe, isQueueConfigured } from "../lib/queue.ts";
+import { probeMedia } from "../lib/video-geometry.ts";
 import { PEAKS_PER_SECOND, prepKeys } from "./editor-prepare-service.ts";
-import { type TrackSource, loadTakeSources } from "./editor-service.ts";
 import {
 	loadScreenEditorTracks,
 	screenEditorSessionId,
 } from "./editor-screen-source.ts";
-import { probeMedia } from "../lib/video-geometry.ts";
+import { type TrackSource, loadTakeSources } from "./editor-service.ts";
 import {
 	getObjectBuffer,
 	objectExists,

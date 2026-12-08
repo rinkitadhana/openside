@@ -9,8 +9,8 @@ import {
 	placeCaptionWords,
 } from "../editor-shared/captions.ts";
 import { buildRenderPlan, planTimeMapper } from "../editor-shared/timeline.ts";
-import { buildAss } from "../lib/captions-ass.ts";
 import { defaultEditState } from "../editor-shared/types.ts";
+import { buildAss } from "../lib/captions-ass.ts";
 import { ffmpegPath } from "../lib/ffmpeg-path.ts";
 import { runFfmpeg } from "../lib/ffmpeg-run.ts";
 import {

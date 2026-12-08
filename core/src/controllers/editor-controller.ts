@@ -182,12 +182,10 @@ export async function createEditorAssetController(
 		if (!sessionId) return;
 		const { mime, size } = req.body ?? {};
 		if (!validEditorAsset(mime, size)) {
-			res
-				.status(400)
-				.json({
-					success: false,
-					message: "Choose a supported media file up to 50 MB.",
-				});
+			res.status(400).json({
+				success: false,
+				message: "Choose a supported media file up to 50 MB.",
+			});
 			return;
 		}
 		const data = await beginEditorAsset(sessionId, mime, size);

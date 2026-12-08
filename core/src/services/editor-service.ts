@@ -5,10 +5,10 @@ import {
 	type AspectRatio,
 	type CaptionPosition,
 	type CaptionStyle,
-	type EditState,
-	type LayoutTrack,
 	type EditLayer,
+	type EditState,
 	type LayerPosition,
+	type LayoutTrack,
 	type Scene,
 	type SceneLayout,
 	type TrackSettings,
@@ -25,11 +25,11 @@ import {
 	prepKeys,
 	requestEditorPrepare,
 } from "./editor-prepare-service.ts";
+import { loadScreenEditorTracks } from "./editor-screen-source.ts";
 import {
 	sessionEditorAllowed,
 	sessionOutputLimits,
 } from "./entitlements-service.ts";
-import { loadScreenEditorTracks } from "./editor-screen-source.ts";
 import {
 	deleteObjects,
 	getObjectBuffer,

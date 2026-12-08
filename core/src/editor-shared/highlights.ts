@@ -50,7 +50,7 @@ export function suggestHighlights(
 	for (const word of words) {
 		while (
 			ranges[rangeId] &&
-			word.startMs >= (ranges[rangeId]?.endMs ?? Infinity)
+			word.startMs >= (ranges[rangeId]?.endMs ?? Number.POSITIVE_INFINITY)
 		) {
 			finish();
 			rangeId++;

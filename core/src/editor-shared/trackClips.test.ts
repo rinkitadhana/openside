@@ -9,7 +9,7 @@ import {
 	trackClips,
 	trackSourceMs,
 } from "./trackClips";
-import { defaultEditState, type LayoutTrack } from "./types";
+import { type LayoutTrack, defaultEditState } from "./types";
 
 const track: LayoutTrack = {
 	id: "speaker-a",

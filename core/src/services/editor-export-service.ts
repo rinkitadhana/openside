@@ -38,12 +38,12 @@ import {
 	correctedWord,
 	placeCaptionWords,
 } from "../editor-shared/captions.ts";
-import { type Tile, fitRect, unitScale } from "../editor-shared/layout.ts";
 import {
 	layerAnchor,
 	layerBox,
 	layerFontSize,
 } from "../editor-shared/layers.ts";
+import { type Tile, fitRect, unitScale } from "../editor-shared/layout.ts";
 import { ASPECT_SIZE } from "../editor-shared/layout.ts";
 import {
 	type RenderPiece,
