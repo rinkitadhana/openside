@@ -23,6 +23,7 @@
 
 - **Studio-quality recording** - crisp video up to 4K with clear, high-quality audio
 - **Multi-track, per-participant output** - each speaker on their own track, ready to edit
+- **Livestreaming** - hosts can send a live Space to one YouTube or Twitch destination
 - **Screen recorder** - standalone screen + camera capture with pause/resume, codec fallback, and the camera composited in a single encode
 - **Crash-safe uploads** - recordings stream up in chunks while you record, with live per-participant upload progress and automatic recovery of stuck takes
 - **Projects & library** - every meeting and screen take in one place, with server-side search from the command menu
@@ -34,6 +35,12 @@
 - **Use it for free** - connect your own LiveKit and storage in settings to unlock unlimited, watermark-free recording at no cost beyond your own usage
 - **Open source & self-hostable** - MIT licensed, no vendor lock-in
 - **Editor** - coming soon
+
+### Livestream a Space
+
+In a live Space, open **Space Details**, choose a destination, and enter its stream key under **Livestream**. Start the stream and wait for the Live status. Use **Stop livestream** to end the output. OpenSide passes the stream key to LiveKit when starting the stream.
+
+Self-hosted LiveKit requires a running [Egress service](https://docs.livekit.io/transport/self-hosting/egress/) with outbound access to the destination.
 
 ---
 

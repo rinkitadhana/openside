@@ -7,6 +7,7 @@ import {
 	getLiveKitIdentity,
 	getLiveKitRoomName,
 } from "./livekit-service.ts";
+import { stopSpaceLivestream } from "./livestream-service.ts";
 import { stopActiveSpaceRecordingSessions } from "./recording-service.ts";
 import {
 	type PrefixTarget,
@@ -574,6 +575,7 @@ export async function endSpace(spaceId: string) {
 	// once) should not 400 - the goal (space ended) is already achieved. Still try
 	// to delete the LiveKit room in case it lingered; that call is a no-op if gone.
 	if (space.status !== "LIVE") {
+		void stopSpaceLivestream(spaceId).catch(() => undefined);
 		await deleteLiveKitRoom(space.livekitRoomName);
 		// Backstop: an earlier end path may have orphaned an ACTIVE session.
 		await stopActiveSpaceRecordingSessions(spaceId);
@@ -632,6 +634,7 @@ export async function endSpace(spaceId: string) {
 		}),
 	]);
 
+	void stopSpaceLivestream(spaceId).catch(() => undefined);
 	await deleteLiveKitRoom(space.livekitRoomName);
 
 	return updatedSpace;

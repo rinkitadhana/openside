@@ -1,5 +1,10 @@
 import express from "express";
 import {
+	getLivestreamController,
+	startLivestreamController,
+	stopLivestreamController,
+} from "../controllers/livestream-controller.ts";
+import {
 	createSpaceController,
 	deleteSpaceController,
 	endSpaceController,
@@ -22,6 +27,19 @@ router.post("/create", authMiddleware, createSpaceController);
 router.post("/schedule", authMiddleware, scheduleSpaceController);
 router.get("/user", authMiddleware, getUserSpacesController);
 router.get("/code/:joinCode", getSpaceByJoinCodeController);
+router.get("/:spaceId/livestream", authMiddleware, getLivestreamController);
+router.post(
+	"/:spaceId/livestream",
+	authMiddleware,
+	sensitiveLimiter,
+	startLivestreamController,
+);
+router.delete(
+	"/:spaceId/livestream",
+	authMiddleware,
+	sensitiveLimiter,
+	stopLivestreamController,
+);
 router.post(
 	"/:spaceId/invite",
 	sensitiveLimiter,

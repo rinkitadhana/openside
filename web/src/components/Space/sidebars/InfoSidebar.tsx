@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { X, SquarePen, Link2, Hash, Mail } from "lucide-react";
 import { useParams } from "react-router-dom";
+import LivestreamPanel from "@/components/Space/livekit/LivestreamPanel";
 import { useGetSpaceByJoinCode, useUpdateSpace, useSendSpaceInvite } from "@/hooks/useSpace";
 import { useGetMe } from "@/hooks/useUserQuery";
 import { toast } from "@/lib/toast";
@@ -203,6 +204,10 @@ const InfoSidebar: React.FC<SidebarContentProps> = ({ onClose }) => {
                   </span>
                 </div>
               </div>
+            )}
+
+            {isHost && spaceData?.status === "LIVE" && (
+              <LivestreamPanel key={spaceData.id} spaceId={spaceData.id} />
             )}
 
             <div className="border-t border-border" />

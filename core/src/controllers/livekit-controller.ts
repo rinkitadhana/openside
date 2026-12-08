@@ -7,6 +7,7 @@ import {
 	handleParticipantLeft,
 	handleRoomFinished,
 } from "../services/livekit-webhook-service.ts";
+import { finishLivestream } from "../services/livestream-service.ts";
 
 export async function livekitWebhookController(
 	req: Request,
@@ -50,7 +51,10 @@ export async function livekitWebhookController(
 					typeof statusValue === "number"
 						? EgressStatus[statusValue]
 						: undefined;
-				await handleEgressEnded(event.egressInfo?.egressId, statusName);
+				await Promise.all([
+					handleEgressEnded(event.egressInfo?.egressId, statusName),
+					event.egressInfo && finishLivestream(event.egressInfo),
+				]);
 				break;
 			}
 			default:
