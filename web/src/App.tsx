@@ -7,6 +7,7 @@ import RecordingChunkDrainer from "@/components/Space/recording/RecordingChunkDr
 import { lazy, Suspense } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import AppLoader from "@/components/shared/AppLoader";
+import { isMarketingPreview } from "@/lib/marketingPreview";
 
 // Only the landing page ships in the main bundle; every other page (and the
 // call/recorder code behind it) downloads when it's first visited.
@@ -37,7 +38,29 @@ const ClockSyncProvider = lazy(() =>
   import("@/context/clockSync").then((m) => ({ default: m.ClockSyncProvider })),
 );
 
+const marketingRoutes = (
+  <>
+    <Route path="/" element={<LandingPage />} />
+    <Route path="/open-source" element={<OpenSourcePage />} />
+    <Route path="/pricing" element={<PricingPage />} />
+    <Route path="/sponsor" element={<SponsorPage />} />
+    <Route path="/privacy" element={<PrivacyPage />} />
+    <Route path="/terms" element={<TermsPage />} />
+  </>
+);
+
 const App = () => {
+  if (isMarketingPreview) {
+    return (
+      <Suspense fallback={<AppLoader />}>
+        <Routes>
+          {marketingRoutes}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    );
+  }
+
   return (
     // Camera/mic + recording state live above the routes so they survive page
     // navigation (Meet-style): the floating widget keeps a preview + controls
@@ -47,12 +70,7 @@ const App = () => {
         <RecordingChunkDrainer />
         <Suspense fallback={<AppLoader />}>
         <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/open-source" element={<OpenSourcePage />} />
-      <Route path="/pricing" element={<PricingPage />} />
-      <Route path="/sponsor" element={<SponsorPage />} />
-      <Route path="/privacy" element={<PrivacyPage />} />
-      <Route path="/terms" element={<TermsPage />} />
+      {marketingRoutes}
       <Route
         path="/sso-callback"
         element={

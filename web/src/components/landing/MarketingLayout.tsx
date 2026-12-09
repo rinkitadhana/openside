@@ -18,9 +18,11 @@ import GithubStarButton from "@/components/landing/GithubStarButton";
 import JsonLd from "@/components/landing/JsonLd";
 import { HeaderAuthCTA } from "@/components/landing/LandingAuthCTA";
 import { EASE } from "@/components/landing/motion";
+import { Button } from "@/components/shared/ui/button";
 import { useHydrated } from "@/hooks/useHydrated";
+import { isMarketingPreview } from "@/lib/marketingPreview";
 import { useSeoMeta } from "@/hooks/useSeoMeta";
-import { getStructuredData } from "@/lib/seo";
+import { getStructuredData, X_PROFILE_URL } from "@/lib/seo";
 
 export const NAV_LINKS = [
   { to: "/#features", label: "Features" },
@@ -88,6 +90,25 @@ const ThemeSwitcher = () => {
   );
 };
 
+const XProfileButton = () => (
+  <Button
+    asChild
+    variant="ghost"
+    size="icon"
+    className="cursor-pointer rounded-lg border border-border bg-primary text-foreground transition-colors hover:bg-muted dark:hover:bg-muted"
+  >
+    <a
+      href={X_PROFILE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Openside on X"
+      title="Openside on X"
+    >
+      <FaXTwitter className="size-4" aria-hidden="true" />
+    </a>
+  </Button>
+);
+
 const MarketingHeader = ({ onOpenAuth }: { onOpenAuth: OpenAuth }) => {
   const { pathname, hash } = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -136,9 +157,10 @@ const MarketingHeader = ({ onOpenAuth }: { onOpenAuth: OpenAuth }) => {
         </nav>
 
         <div className="col-start-3 flex items-center justify-self-end gap-1.5 sm:gap-2">
-          <span className="hidden sm:inline-flex">
+          <div className="hidden items-center gap-2 sm:flex">
             <GithubStarButton />
-          </span>
+            <XProfileButton />
+          </div>
           <span className="hidden md:inline-flex">
             <HeaderAuthCTA onOpenAuth={onOpenAuth} />
           </span>
@@ -185,9 +207,10 @@ const MarketingHeader = ({ onOpenAuth }: { onOpenAuth: OpenAuth }) => {
                 </Link>
               ))}
               <div className="mt-1 flex items-center gap-2 border-t border-white/15 pt-3">
-                <span className="sm:hidden">
+                <div className="flex items-center gap-2 sm:hidden">
                   <GithubStarButton />
-                </span>
+                  <XProfileButton />
+                </div>
                 <span className="ml-auto">
                   <HeaderAuthCTA onOpenAuth={onOpenAuth} />
                 </span>
@@ -255,10 +278,10 @@ const MarketingFooter = () => (
             <FaGithub className="size-4" />
           </a>
           <a
-            href="https://x.com/damngruz"
+            href={X_PROFILE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="X (Twitter)"
+            aria-label="Openside on X"
             className="flex size-10 items-center justify-center rounded-lg border border-white/20 bg-white/5 text-white transition-colors hover:bg-white/15"
           >
             <FaXTwitter className="size-4" />
@@ -389,12 +412,14 @@ const MarketingLayout = ({
 
         <MarketingFooter />
 
-        <AuthModal
-          open={authOpen}
-          mode={authMode}
-          onModeChange={setAuthMode}
-          onClose={() => setAuthOpen(false)}
-        />
+        {!isMarketingPreview && (
+          <AuthModal
+            open={authOpen}
+            mode={authMode}
+            onModeChange={setAuthMode}
+            onClose={() => setAuthOpen(false)}
+          />
+        )}
       </div>
     </OpenAuthContext.Provider>
   );
