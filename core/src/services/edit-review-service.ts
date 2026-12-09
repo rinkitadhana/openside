@@ -55,6 +55,7 @@ export function publishEditReview(
 			JOIN "Edit" edit ON edit."id" = render."editId"
 			WHERE render."id" = ${exportId} AND edit."id" = ${editId}
 				AND edit."recordingSessionId" = ${sessionId} AND render."status" = 'READY'
+				AND render."format" = 'mp4'
 				AND render."quality" IS NOT NULL AND render."outputKey" IS NOT NULL
 				AND render."durationMs" > 0
 			FOR UPDATE OF render
@@ -98,6 +99,7 @@ export async function getPublicEditReview(token: string) {
 			export: {
 				select: {
 					status: true,
+					format: true,
 					quality: true,
 					outputKey: true,
 					durationMs: true,
@@ -118,6 +120,7 @@ export async function getPublicEditReview(token: string) {
 	if (
 		!review ||
 		review.export.status !== "READY" ||
+		review.export.format !== "mp4" ||
 		!review.export.quality ||
 		!review.export.outputKey ||
 		!review.export.durationMs
@@ -149,6 +152,7 @@ export function addEditReviewComment(token: string, data: CommentInput) {
 			SELECT review."id", render."durationMs" FROM "EditReview" review
 			JOIN "EditExport" render ON render."id" = review."exportId"
 			WHERE review."token" = ${token} AND render."status" = 'READY'
+				AND render."format" = 'mp4'
 				AND render."quality" IS NOT NULL AND render."outputKey" IS NOT NULL
 				AND render."durationMs" > 0
 			FOR UPDATE OF review

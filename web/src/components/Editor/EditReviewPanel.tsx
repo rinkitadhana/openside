@@ -38,6 +38,7 @@ function ReviewLinks({ sessionId, editId }: Pick<ReviewPanelProps, "sessionId" |
   const eligible = exports.filter(
     (item) =>
       item.status === "READY" &&
+      item.format === "mp4" &&
       item.quality != null &&
       !!item.durationMs &&
       !reviewed.has(item.id),
