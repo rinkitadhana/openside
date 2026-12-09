@@ -625,6 +625,45 @@ export type SaveEditResult =
 	| { ok: false; reason: "NOT_FOUND" }
 	| { ok: false; reason: "CONFLICT"; version: number };
 
+const EDIT_HISTORY_LIMIT = 30;
+
+export async function listEditVersions(sessionId: string, editId: string) {
+	const edit = await prisma.edit.findFirst({
+		where: { id: editId, recordingSessionId: sessionId },
+		select: {
+			version: true,
+			updatedAt: true,
+			revisions: {
+				select: { version: true, savedAt: true },
+				orderBy: { version: "desc" },
+				take: EDIT_HISTORY_LIMIT - 1,
+			},
+		},
+	});
+	if (!edit) return null;
+	return [
+		{ version: edit.version, savedAt: edit.updatedAt, current: true },
+		...edit.revisions
+			.filter((revision) => revision.version < edit.version)
+			.map((revision) => ({ ...revision, current: false })),
+	];
+}
+
+export async function restoreEditVersion(
+	sessionId: string,
+	editId: string,
+	baseVersion: number,
+	version: number,
+): Promise<SaveEditResult> {
+	const revision = await prisma.editRevision.findFirst({
+		where: { editId, version, edit: { recordingSessionId: sessionId } },
+		select: { state: true },
+	});
+	const state = revision && parseEditState(revision.state);
+	if (!state) return { ok: false, reason: "NOT_FOUND" };
+	return saveEdit(sessionId, editId, baseVersion, state);
+}
+
 /**
  * Save only if nobody saved since `version`: a stale tab gets CONFLICT
  * instead of silently overwriting newer work.
@@ -635,17 +674,41 @@ export async function saveEdit(
 	version: number,
 	state: EditState,
 ): Promise<SaveEditResult> {
-	const updated = await prisma.edit.updateMany({
-		where: { id: editId, recordingSessionId: sessionId, version },
-		data: { state: state as object, version: { increment: 1 } },
+	return prisma.$transaction(async (tx) => {
+		const current = await tx.edit.findFirst({
+			where: { id: editId, recordingSessionId: sessionId },
+			select: { version: true, state: true, updatedAt: true },
+		});
+		if (!current) return { ok: false, reason: "NOT_FOUND" };
+		if (current.version !== version) {
+			return { ok: false, reason: "CONFLICT", version: current.version };
+		}
+		const updated = await tx.edit.updateMany({
+			where: { id: editId, recordingSessionId: sessionId, version },
+			data: { state: state as object, version: { increment: 1 } },
+		});
+		if (updated.count === 0) {
+			const latest = await tx.edit.findFirst({
+				where: { id: editId, recordingSessionId: sessionId },
+				select: { version: true },
+			});
+			if (!latest) return { ok: false, reason: "NOT_FOUND" };
+			return { ok: false, reason: "CONFLICT", version: latest.version };
+		}
+		const nextVersion = version + 1;
+		await tx.editRevision.create({
+			data: {
+				editId,
+				version,
+				state: current.state as object,
+				savedAt: current.updatedAt,
+			},
+		});
+		await tx.editRevision.deleteMany({
+			where: { editId, version: { lte: nextVersion - EDIT_HISTORY_LIMIT } },
+		});
+		return { ok: true, version: nextVersion };
 	});
-	if (updated.count === 1) return { ok: true, version: version + 1 };
-	const current = await prisma.edit.findFirst({
-		where: { id: editId, recordingSessionId: sessionId },
-		select: { version: true },
-	});
-	if (!current) return { ok: false, reason: "NOT_FOUND" };
-	return { ok: false, reason: "CONFLICT", version: current.version };
 }
 
 // ---------------------------------------------------------------------------

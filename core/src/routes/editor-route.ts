@@ -14,9 +14,11 @@ import {
 	startTranscriptController,
 } from "../controllers/editor-controller";
 import { authMiddleware } from "../middlewares/auth-middleware";
+import { ownerEditReviewRouter } from "./edit-review-route";
 
 const router = express.Router();
 
+router.use("/:sessionId/edits/:editId", ownerEditReviewRouter);
 router.get("/:sessionId", authMiddleware, getEditorProjectController);
 router.put("/:sessionId/edit", authMiddleware, saveEditController);
 router.post("/:sessionId/clips", authMiddleware, createClipController);

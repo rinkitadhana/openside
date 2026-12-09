@@ -35,7 +35,7 @@ const ACCESS_ERRORS = {
 } as const;
 
 /** Auth and ownership check shared by every editor route. */
-async function authorize(
+export async function authorize(
 	req: AuthenticatedRequest,
 	res: Response,
 ): Promise<string | null> {
