@@ -23,6 +23,8 @@ const DashboardCalendarPage = lazy(
   () => import("@/pages/DashboardCalendarPage"),
 );
 const DashboardProjectPage = lazy(() => import("@/pages/DashboardProjectPage"));
+const RecordingRequestsPage = lazy(() => import("@/pages/RecordingRequestsPage"));
+const GuestRecordingPage = lazy(() => import("@/pages/GuestRecordingPage"));
 const DashboardSettingsPage = lazy(
   () => import("@/pages/DashboardSettingsPage"),
 );
@@ -55,6 +57,7 @@ const App = () => {
       <Route path="/sponsor" element={<SponsorPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
+      <Route path="/recording-request/:token" element={<GuestRecordingPage />} />
       <Route
         path="/sso-callback"
         element={
@@ -98,6 +101,7 @@ const App = () => {
         }
       >
         <Route index element={<DashboardProjectPage />} />
+        <Route path="requests" element={<RecordingRequestsPage />} />
         <Route path="screen/:screenSessionId" element={<DashboardProjectPage />} />
         <Route path=":spaceId" element={<DashboardProjectPage />} />
       </Route>

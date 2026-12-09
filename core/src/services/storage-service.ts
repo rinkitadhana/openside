@@ -148,6 +148,7 @@ export async function presignPut(
 	key: string,
 	contentType: string,
 	contentLength?: number,
+	createOnly = false,
 ): Promise<string> {
 	// Resolves from the recording session's infra stamp: the owner's own R2 for
 	// self-hosted sessions, platform R2 otherwise.
@@ -157,11 +158,16 @@ export async function presignPut(
 		Key: key,
 		ContentType: contentType,
 		...(contentLength !== undefined ? { ContentLength: contentLength } : {}),
+		...(createOnly ? { IfNoneMatch: "*" } : {}),
 	});
 
 	return getSignedUrl(r2.client, command, {
 		expiresIn: PUT_URL_TTL_SECONDS,
-		signableHeaders: new Set(["content-type", "content-length"]),
+		signableHeaders: new Set([
+			"content-type",
+			"content-length",
+			...(createOnly ? ["if-none-match"] : []),
+		]),
 	});
 }
 

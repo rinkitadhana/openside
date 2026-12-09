@@ -13,6 +13,7 @@ import editorRouter from "./routes/editor-route.ts";
 import finalOutputRouter from "./routes/final-output-route.ts";
 import livekitRouter from "./routes/livekit-route.ts";
 import participantRouter from "./routes/participant-route.ts";
+import recordingRequestRouter from "./routes/recording-request-route.ts";
 import recordingRouter from "./routes/recording-route.ts";
 import searchRouter from "./routes/search-route.ts";
 import settingsRouter from "./routes/settings-route.ts";
@@ -67,6 +68,7 @@ app.get("/", (req: Request, res: Response) => {
 });
 app.use("/api/auth", authRouter);
 app.use("/api/recording", recordingRouter);
+app.use("/api/recording-requests", recordingRequestRouter);
 app.use("/api/space", spaceRouter);
 app.use("/api/participant", participantRouter);
 app.use("/api/output", finalOutputRouter);

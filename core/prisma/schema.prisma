@@ -65,6 +65,7 @@ model User {
   hostedSpaces      Space[]            @relation("HostedSpaces")
   spaceParticipants SpaceParticipant[]
   recordingSessions RecordingSession[] @relation("UserRecordingSessions")
+  recordingRequests RecordingRequest[]
   usagePeriods      UsagePeriod[]
   selfHostConfig    SelfHostConfig?
   recordingComments RecordingComment[]
@@ -303,9 +304,43 @@ model RecordingSession {
   comments              RecordingComment[]
   edits                 Edit[]
   transcripts           Transcript[]
+  requestSubmission     RecordingRequestSubmission?
 
   @@index([userId])
   @@index([source])
+}
+
+model RecordingRequest {
+  id            String                       @id @default(cuid())
+  ownerId       String
+  owner         User                         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  token         String                       @unique
+  title         String
+  prompt        String
+  createdAt     DateTime                     @default(now())
+  expiresAt     DateTime
+  closedAt      DateTime?
+  reservedSlots Int                          @default(0)
+  submissions   RecordingRequestSubmission[]
+
+  @@index([ownerId, createdAt])
+}
+
+model RecordingRequestSubmission {
+  id                 String           @id
+  requestId          String
+  request            RecordingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  recordingSessionId String           @unique
+  recordingSession   RecordingSession @relation(fields: [recordingSessionId], references: [id], onDelete: Cascade)
+  guestName          String
+  extension          String
+  assetKey           String
+  sizeBytes          Int
+  expiresAt          DateTime
+  submittedAt        DateTime?
+
+  @@index([requestId, submittedAt])
+  @@index([submittedAt, expiresAt])
 }
 
 /// A comment left on a recording, from the owner's project page or from the
