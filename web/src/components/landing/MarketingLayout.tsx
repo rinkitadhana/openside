@@ -11,12 +11,13 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useTheme } from "next-themes";
 import { Menu, Monitor, Moon, Sun, X } from "lucide-react";
 import { FaGithub } from "react-icons/fa";
-import { FaXTwitter } from "react-icons/fa6";
+import { FaDiscord, FaXTwitter } from "react-icons/fa6";
 
 import AuthModal, { type AuthMode } from "@/components/auth/AuthModal";
 import GithubStarButton from "@/components/landing/GithubStarButton";
 import JsonLd from "@/components/landing/JsonLd";
 import { HeaderAuthCTA } from "@/components/landing/LandingAuthCTA";
+import { discordInviteUrl } from "@/components/landing/content";
 import { EASE } from "@/components/landing/motion";
 import { Button } from "@/components/shared/ui/button";
 import { useHydrated } from "@/hooks/useHydrated";
@@ -286,6 +287,21 @@ const MarketingFooter = () => (
           >
             <FaXTwitter className="size-4" />
           </a>
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            className="size-10 cursor-pointer rounded-lg border border-white/20 bg-white/5 text-white transition-colors hover:bg-white/15 hover:text-white dark:hover:bg-white/15"
+          >
+            <a
+              href={discordInviteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Join Openside on Discord"
+            >
+              <FaDiscord className="size-4" aria-hidden="true" />
+            </a>
+          </Button>
         </div>
       </div>
 

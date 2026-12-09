@@ -255,6 +255,7 @@ export const pricingPlans = [
 ];
 
 export const sponsorUrl = "https://github.com/sponsors/rinkitadhana";
+export const discordInviteUrl = "https://discord.gg/chWCvASzP";
 
 // Add sponsors here as they come in; the section shows an empty state until
 // then. `avatar` is a company logo or a person's photo; without one the card
