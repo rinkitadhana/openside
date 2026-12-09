@@ -137,6 +137,43 @@ export type StartTranscriptResult =
 type KeyResolutionFailure = Extract<KeyResolution, { ok: false }>["reason"];
 
 const inFlight = new Set<string>();
+const TRANSCRIPT_RECOVERY_AGE_MS = 5 * 60 * 1000;
+const TRANSCRIPT_RECOVERY_BATCH_SIZE = 100;
+
+async function dispatchTranscription(transcriptId: string): Promise<void> {
+	if (isQueueConfigured()) {
+		await enqueueTranscribe(transcriptId);
+	} else if (!inFlight.has(transcriptId)) {
+		// Local dev without Redis: run here.
+		inFlight.add(transcriptId);
+		void runTranscription(transcriptId)
+			.catch((error) => console.error("[Transcribe] failed:", error))
+			.finally(() => inFlight.delete(transcriptId));
+	}
+}
+
+/** Recover rows left pending after an enqueue failure or a process restart. */
+export async function recoverStuckTranscripts(): Promise<void> {
+	const cutoff = new Date(Date.now() - TRANSCRIPT_RECOVERY_AGE_MS);
+	let afterId: string | undefined;
+	for (;;) {
+		const rows = await prisma.transcript.findMany({
+			where: {
+				id: { gt: afterId },
+				status: { in: ["QUEUED", "PROCESSING"] },
+				updatedAt: { lt: cutoff },
+			},
+			orderBy: { id: "asc" },
+			select: { id: true },
+			take: TRANSCRIPT_RECOVERY_BATCH_SIZE,
+		});
+		for (const row of rows) {
+			await dispatchTranscription(row.id);
+			afterId = row.id;
+		}
+		if (rows.length < TRANSCRIPT_RECOVERY_BATCH_SIZE) return;
+	}
+}
 
 /** Transcribe every track of the take that isn't transcribed (or is stale). */
 export async function startTranscription(
@@ -154,14 +191,12 @@ export async function startTranscription(
 			where: { outputId: track.id },
 			select: { id: true, status: true, sourceKey: true },
 		});
-		const current = existing?.sourceKey === track.masterKey;
-		if (
-			current &&
-			(existing?.status === "READY" ||
-				existing?.status === "QUEUED" ||
-				existing?.status === "PROCESSING")
-		) {
-			continue;
+		if (existing?.sourceKey === track.masterKey) {
+			if (existing.status === "READY") continue;
+			if (existing.status === "QUEUED" || existing.status === "PROCESSING") {
+				await dispatchTranscription(existing.id);
+				continue;
+			}
 		}
 		const row = await prisma.transcript.upsert({
 			where: { outputId: track.id },
@@ -183,15 +218,7 @@ export async function startTranscription(
 			},
 			select: { id: true },
 		});
-		if (isQueueConfigured()) {
-			await enqueueTranscribe(row.id);
-		} else if (!inFlight.has(row.id)) {
-			// Local dev without Redis: run here.
-			inFlight.add(row.id);
-			void runTranscription(row.id)
-				.catch((error) => console.error("[Transcribe] failed:", error))
-				.finally(() => inFlight.delete(row.id));
-		}
+		await dispatchTranscription(row.id);
 	}
 	return { ok: true };
 }
@@ -331,14 +358,16 @@ export async function runTranscription(
 			status: true,
 		},
 	});
-	if (!row || row.status === "READY") return;
-	await prisma.transcript.update({
-		where: { id: transcriptId },
+	if (!row || (row.status !== "QUEUED" && row.status !== "PROCESSING")) return;
+	const claim = await prisma.transcript.updateMany({
+		where: { id: transcriptId, status: row.status, sourceKey: row.sourceKey },
 		data: { status: "PROCESSING", error: null },
 	});
+	if (claim.count === 0) return;
 
-	const dir = await mkdtemp(path.join(tmpdir(), "openside-transcribe-"));
+	let dir: string | undefined;
 	try {
+		dir = await mkdtemp(path.join(tmpdir(), "openside-transcribe-"));
 		const key = await resolveTranscriptionKey(row.recordingSessionId);
 		if (!key.ok) {
 			throw new Error(
@@ -458,7 +487,9 @@ export async function runTranscription(
 			})
 			.catch(() => undefined);
 	} finally {
-		await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+		if (dir) {
+			await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+		}
 	}
 }
 

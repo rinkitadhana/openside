@@ -17,6 +17,7 @@ import {
 import { retryRecordingCleanup } from "../services/recording-cleanup-service.ts";
 import { reconcileStaleRecordingSessions } from "../services/recording-service.ts";
 import { sweepExpiredRecordings } from "../services/retention-service.ts";
+import { recoverStuckTranscripts } from "../services/transcription-service.ts";
 import { sweepActiveRecordingUsage } from "../services/usage-service.ts";
 
 interface MaintenanceTask {
@@ -39,6 +40,13 @@ const maintenanceTasks: MaintenanceTask[] = [
 		name: "Recording recovery sweep",
 		intervalMs: Number(process.env.RECORDING_RECOVERY_INTERVAL_MS) || 60 * 1000,
 		run: reconcileStaleRecordingSessions,
+		nextRunAt: 0,
+		running: false,
+	},
+	{
+		name: "Transcript recovery sweep",
+		intervalMs: 60 * 1000,
+		run: recoverStuckTranscripts,
 		nextRunAt: 0,
 		running: false,
 	},
