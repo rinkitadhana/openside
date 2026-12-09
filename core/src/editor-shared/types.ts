@@ -31,6 +31,14 @@ export interface TrackSettings {
 	hidden?: boolean;
 	/** 0-1; absent = 1. */
 	volume?: number;
+	/** Source clips ordered by their position on the take's timeline. */
+	clips?: TrackClip[];
+}
+
+export interface TrackClip {
+	sourceMs: number;
+	startMs: number;
+	durationMs: number;
 }
 
 export interface CanvasSettings {
@@ -69,7 +77,44 @@ export interface EditState {
 	tracks: Record<string, TrackSettings>;
 	canvas: CanvasSettings;
 	captions: CaptionSettings;
+	wordCorrections: Record<string, string>;
+	layers: EditLayer[];
+	denoise: boolean;
 }
+
+export type LayerPosition =
+	| "top-left"
+	| "top-right"
+	| "bottom-left"
+	| "bottom-right"
+	| "center";
+
+interface LayerTime {
+	id: string;
+	startMs: number;
+	endMs: number;
+}
+
+export type EditLayer =
+	| (LayerTime & {
+			kind: "text";
+			text: string;
+			position: LayerPosition;
+			size: number;
+	  })
+	| (LayerTime & {
+			kind: "image" | "video";
+			assetId: string;
+			name: string;
+			position: LayerPosition;
+			size: number;
+	  })
+	| (LayerTime & {
+			kind: "music";
+			assetId: string;
+			name: string;
+			volume: number;
+	  });
 
 /** What layout and timeline math need to know about a track. */
 export interface LayoutTrack {
@@ -97,6 +142,9 @@ export function defaultEditState(): EditState {
 			showNames: true,
 		},
 		captions: defaultCaptions(),
+		wordCorrections: {},
+		layers: [],
+		denoise: false,
 	};
 }
 

@@ -1,5 +1,12 @@
 import { useEffect, useRef } from "react";
 import {
+  layerAnchor,
+  layerAt,
+  layerBox,
+  layerFontSize,
+} from "@editor-shared/layers";
+import type { EditLayer } from "@editor-shared/types";
+import {
   buildCaptionCues,
   CAPTION_MAX_CHARS,
   type CaptionCue,
@@ -19,6 +26,7 @@ import {
   visibleTracks,
 } from "./layoutEngine";
 import { type Playback, usePlayhead } from "./usePlayback";
+import { useEditorAssetUrls } from "./useEditorApi";
 
 // The export burns captions with this exact font (core/assets/fonts), so the
 // preview loads the same file instead of relying on a system font.
@@ -200,16 +208,94 @@ const MediaPool = ({
   );
 };
 
+type LayerElement = HTMLImageElement | HTMLVideoElement | HTMLAudioElement;
+
+function drawLayers(
+  ctx: CanvasRenderingContext2D,
+  layers: EditLayer[],
+  elements: Map<string, LayerElement>,
+  ms: number,
+  playing: boolean,
+  width: number,
+  height: number,
+) {
+  for (const layer of layers) {
+    const active = layerAt(layer, ms);
+    if (layer.kind === "text") {
+      if (!active) continue;
+      const anchor = layerAnchor(layer.position, width, height);
+      const fontSize = layerFontSize(layer.size, width, height, layer.text);
+      ctx.save();
+      ctx.font = `700 ${fontSize}px "${CAPTION_FONT}", sans-serif`;
+      ctx.textAlign =
+        anchor.ax === 0 ? "left" : anchor.ax === 1 ? "right" : "center";
+      ctx.textBaseline =
+        anchor.ay === 0 ? "top" : anchor.ay === 1 ? "bottom" : "middle";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = Math.max(2, fontSize / 12);
+      ctx.strokeStyle = "#000000";
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeText(layer.text, anchor.x, anchor.y, width * 0.92);
+      ctx.fillText(layer.text, anchor.x, anchor.y, width * 0.92);
+      ctx.restore();
+      continue;
+    }
+    const element = elements.get(layer.id);
+    if (element instanceof HTMLMediaElement && element.readyState > 0) {
+      const local = (ms - layer.startMs) / 1000;
+      const within = active && local < element.duration;
+      if (active) {
+        const desired = Math.min(local, Math.max(0, element.duration - 0.03));
+        if (Math.abs(element.currentTime - desired) > (playing ? 0.2 : 0.02))
+          element.currentTime = desired;
+      }
+      if (layer.kind === "music") element.volume = layer.volume;
+      if (within && playing && element.paused)
+        void element.play().catch(() => undefined);
+      else if ((!within || !playing) && !element.paused) element.pause();
+    }
+    if (!active || layer.kind === "music" || !element) continue;
+    if (element instanceof HTMLImageElement && element.naturalWidth) {
+      const box = layerBox(
+        layer,
+        width,
+        height,
+        element.naturalWidth,
+        element.naturalHeight,
+      );
+      ctx.drawImage(element, box.x, box.y, box.w, box.h);
+    } else if (
+      element instanceof HTMLVideoElement &&
+      element.readyState >= 2 &&
+      element.videoWidth
+    ) {
+      const box = layerBox(
+        layer,
+        width,
+        height,
+        element.videoWidth,
+        element.videoHeight,
+      );
+      ctx.drawImage(element, box.x, box.y, box.w, box.h);
+    }
+  }
+}
+
 const EditorCanvas = ({
+  sessionId,
   tracks,
   sources,
   playback,
 }: {
+  sessionId: string;
   tracks: EditorTrack[];
   sources: Record<string, string>;
   playback: Playback;
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const layerElements = useRef(new Map<string, LayerElement>());
+  const layers = useEditStore((s) => s.layers);
+  const layerUrls = useEditorAssetUrls(sessionId, layers);
   const aspect = useEditStore((s) => s.canvas.aspect);
   const size = ASPECT_SIZE[aspect];
 
@@ -244,7 +330,7 @@ const EditorCanvas = ({
       }
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-      const ms = usePlayhead.getState().currentMs;
+      const { currentMs: ms, playing } = usePlayhead.getState();
       const visible = visibleTracks(tracks, settings, ms);
       const tiles = layoutScene(
         sceneAt(scenes, ms),
@@ -319,7 +405,8 @@ const EditorCanvas = ({
         }
       }
 
-      const { captions, cuts } = useEditStore.getState();
+      const { captions, cuts, layers } = useEditStore.getState();
+      drawLayers(ctx, layers, layerElements.current, ms, playing, out.w, out.h);
       if (captions.enabled && !cutAt(cuts, ms)) {
         const { words } = useTranscriptWords.getState();
         if (
@@ -340,7 +427,10 @@ const EditorCanvas = ({
         if (cue) drawCaption(ctx, cue, outMs, captions, out.w, out.h, unit);
       }
 
-      if (tiles.length === 0) {
+      if (
+        tiles.length === 0 &&
+        !layers.some((layer) => layer.kind !== "music" && layerAt(layer, ms))
+      ) {
         ctx.fillStyle = "rgba(255,255,255,0.4)";
         ctx.font = `500 ${Math.round(28 * unit)}px ui-sans-serif, system-ui, sans-serif`;
         ctx.textAlign = "center";
@@ -355,6 +445,33 @@ const EditorCanvas = ({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center p-6">
       <MediaPool tracks={tracks} sources={sources} playback={playback} />
+      <div hidden>
+        {layers.map((layer) => {
+          if (layer.kind === "text") return null;
+          const src = layerUrls[layer.assetId];
+          if (!src) return null;
+          const register = (element: LayerElement | null) => {
+            if (element) layerElements.current.set(layer.id, element);
+            else layerElements.current.delete(layer.id);
+          };
+          if (layer.kind === "image")
+            return <img key={layer.id} src={src} ref={register} alt="" />;
+          if (layer.kind === "video")
+            return (
+              <video
+                key={layer.id}
+                src={src}
+                ref={register}
+                muted
+                playsInline
+                preload="auto"
+              />
+            );
+          return (
+            <audio key={layer.id} src={src} ref={register} preload="auto" />
+          );
+        })}
+      </div>
       {/* Largest box of the chosen aspect that fits: sized off the container. */}
       <div
         className="flex size-full items-center justify-center"

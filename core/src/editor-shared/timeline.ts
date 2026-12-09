@@ -1,6 +1,8 @@
 import { keptRanges, sceneAt } from "./cutMath";
+import { layerAt } from "./layers";
 import { type Tile, layoutScene, visibleTracks } from "./layout";
-import type { EditState, LayoutTrack, Scene } from "./types";
+import { clipAt } from "./trackClips";
+import type { EditLayer, EditState, LayoutTrack, Scene } from "./types";
 
 /**
  * A stretch of the final video whose picture layout doesn't change: one kept
@@ -15,6 +17,9 @@ export interface RenderPiece {
 	scene: Scene | undefined;
 	/** Video placement in output pixels, back to front. */
 	tiles: Tile[];
+	/** For independently edited tracks, local source ms minus timeline ms. */
+	trackShifts: Record<string, number>;
+	layers: EditLayer[];
 }
 
 export interface RenderPlan {
@@ -57,9 +62,21 @@ export function buildRenderPlan(
 	const boundaries = new Set<number>();
 	for (const scene of edit.scenes)
 		boundaries.add(msToFrame(scene.startMs, fps));
+	for (const layer of edit.layers) {
+		boundaries.add(msToFrame(layer.startMs, fps));
+		boundaries.add(msToFrame(layer.endMs, fps));
+	}
 	for (const track of tracks) {
-		boundaries.add(msToFrame(track.offsetMs, fps));
-		boundaries.add(msToFrame(track.offsetMs + track.durationMs, fps));
+		const clips = edit.tracks[track.id]?.clips;
+		if (clips) {
+			for (const clip of clips) {
+				boundaries.add(msToFrame(clip.startMs, fps));
+				boundaries.add(msToFrame(clip.startMs + clip.durationMs, fps));
+			}
+		} else {
+			boundaries.add(msToFrame(track.offsetMs, fps));
+			boundaries.add(msToFrame(track.offsetMs + track.durationMs, fps));
+		}
 	}
 	const sortedBoundaries = [...boundaries].sort((a, b) => a - b);
 
@@ -81,6 +98,13 @@ export function buildRenderPlan(
 			// rounding onto the frame just before a track actually starts.
 			const midMs = frameToMs((startFrame + endFrame) / 2, fps);
 			const scene = sceneAt(edit.scenes, midMs);
+			const layers = edit.layers.filter((layer) => layerAt(layer, midMs));
+			const trackShifts: Record<string, number> = {};
+			for (const track of tracks) {
+				const clips = edit.tracks[track.id]?.clips;
+				const clip = clips && clipAt(clips, midMs);
+				if (clip) trackShifts[track.id] = clip.sourceMs - clip.startMs;
+			}
 			const visible = visibleTracks(tracks, edit.tracks, midMs);
 			const tiles = layoutScene(
 				scene,
@@ -93,11 +117,25 @@ export function buildRenderPlan(
 			if (
 				prev &&
 				prev.endFrame === startFrame &&
-				sameTiles(prev.tiles, tiles)
+				sameTiles(prev.tiles, tiles) &&
+				prev.layers.length === layers.length &&
+				prev.layers.every((layer, index) => layer.id === layers[index]?.id) &&
+				Object.keys(prev.trackShifts).length ===
+					Object.keys(trackShifts).length &&
+				Object.entries(trackShifts).every(
+					([id, shift]) => prev.trackShifts[id] === shift,
+				)
 			) {
 				prev.endFrame = endFrame;
 			} else {
-				pieces.push({ startFrame, endFrame, scene, tiles });
+				pieces.push({
+					startFrame,
+					endFrame,
+					scene,
+					tiles,
+					trackShifts,
+					layers,
+				});
 			}
 		}
 	}

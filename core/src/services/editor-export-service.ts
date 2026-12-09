@@ -25,15 +25,24 @@
 
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { prisma } from "../db/index.ts";
 import {
 	CAPTION_MAX_CHARS,
 	type CaptionCue,
 	buildCaptionCues,
+	correctedWord,
+	placeCaptionWords,
 } from "../editor-shared/captions.ts";
+import {
+	layerAnchor,
+	layerBox,
+	layerFontSize,
+} from "../editor-shared/layers.ts";
 import { type Tile, fitRect, unitScale } from "../editor-shared/layout.ts";
 import { ASPECT_SIZE } from "../editor-shared/layout.ts";
 import {
@@ -43,12 +52,13 @@ import {
 	frameToMs,
 	planTimeMapper,
 } from "../editor-shared/timeline.ts";
-import type { EditState } from "../editor-shared/types.ts";
+import type { EditLayer, EditState } from "../editor-shared/types.ts";
 import { buildAss } from "../lib/captions-ass.ts";
 import { ffmpegPath, withThreadLimit } from "../lib/ffmpeg-path.ts";
 import { runFfmpeg } from "../lib/ffmpeg-run.ts";
 import { evenDim, probeMedia } from "../lib/video-geometry.ts";
 import { escapeFilterPath, watermarkFontPath } from "../lib/watermark-font.ts";
+import { editorAssetKey } from "./editor-assets-service.ts";
 import {
 	type TrackSource,
 	loadTakeSources,
@@ -182,13 +192,18 @@ export async function renderExport(
 			path.join(dir, `chunk-${String(i).padStart(4, "0")}.mp4`),
 		);
 		const helpers = await prepareHelpers(dir, edit, plan, inputs);
+		const layerInputs = await prepareLayerInputs(dir, take.sessionId, plan);
 
 		// Captions from the transcript, timed on the plan's exact frames.
 		let cues: CaptionCue[] = [];
 		if (edit.captions.enabled) {
 			const words = await loadTakeWords(take.sessionId, take.tracks);
 			cues = buildCaptionCues(
-				words,
+				placeCaptionWords(
+					words.map((word) => correctedWord(word, edit.wordCorrections)),
+					take.tracks,
+					edit.tracks,
+				),
 				planTimeMapper(plan),
 				CAPTION_MAX_CHARS[edit.canvas.aspect],
 			);
@@ -224,6 +239,7 @@ export async function renderExport(
 				edit,
 				inputs,
 				helpers,
+				layerInputs,
 				quality: row.quality,
 				watermark: row.watermark,
 				output: chunkFiles[i] as string,
@@ -241,6 +257,7 @@ export async function renderExport(
 			plan,
 			edit,
 			inputs,
+			layerInputs,
 			normalize: row.normalizeAudio,
 			output: audioPath,
 		});
@@ -283,7 +300,10 @@ export async function renderExport(
 		phase("mux");
 		const probe = await probeMedia(outPath);
 		const fileSize = (await stat(outPath)).size;
-		const outputKey = `spaces/${take.spaceId}/sessions/${take.sessionId}/edits/${row.edit.id}/exports/${exportId}.mp4`;
+		const ownerPrefix = take.spaceId
+			? `spaces/${take.spaceId}`
+			: `screen/${take.userId}`;
+		const outputKey = `${ownerPrefix}/sessions/${take.sessionId}/edits/${row.edit.id}/exports/${exportId}.mp4`;
 		await stopIfCanceled(exportId);
 		await putFileObject(outputKey, outPath, "video/mp4");
 
@@ -419,6 +439,7 @@ async function resolveInputs(
 					: url;
 			let width = track.width ?? 0;
 			let height = track.height ?? 0;
+			let hasAudio = track.hasAudio;
 			if (track.hasVideo) {
 				// The stored size can lag a re-encode; the file header can't.
 				const probe = await probeMedia(url).catch(() => null);
@@ -426,8 +447,15 @@ async function resolveInputs(
 					width = probe.size.width;
 					height = probe.size.height;
 				}
+				if (probe?.hasVideo && audioUrl === url) hasAudio = probe.hasAudio;
 			}
-			inputs.set(track.id, { track, url, audioUrl, width, height });
+			inputs.set(track.id, {
+				track: { ...track, hasAudio },
+				url,
+				audioUrl,
+				width,
+				height,
+			});
 		}),
 	);
 	return inputs;
@@ -555,7 +583,49 @@ async function prepareHelpers(
 const hexColor = (hex: string) => `0x${hex.replace("#", "")}`;
 const sec = (ms: number) => (ms / 1000).toFixed(4);
 
-async function renderChunk(params: {
+interface LayerInput {
+	file: string;
+	width: number;
+	height: number;
+	durationMs: number;
+}
+
+async function prepareLayerInputs(
+	dir: string,
+	sessionId: string,
+	plan: RenderPlan,
+) {
+	const layers = new Map(
+		plan.pieces.flatMap((piece) =>
+			piece.layers.map((layer) => [layer.id, layer] as const),
+		),
+	);
+	const inputs = new Map<string, LayerInput>();
+	await runPool([...layers.values()], 3, async (layer) => {
+		const file = path.join(dir, `layer-${layer.id}`);
+		if (layer.kind === "text") {
+			await writeFile(file, layer.text);
+			inputs.set(layer.id, { file, width: 0, height: 0, durationMs: 0 });
+			return;
+		}
+		const key = await editorAssetKey(sessionId, layer.assetId);
+		if (!key) throw new Error("An editor media file could not be found.");
+		await downloadObjectToFile(key, file);
+		const media = await probeMedia(file);
+		if (layer.kind === "music" ? !media.hasAudio : !media.size) {
+			throw new Error(`Couldn't read ${layer.name}.`);
+		}
+		inputs.set(layer.id, {
+			file,
+			width: media.size?.width ?? 0,
+			height: media.size?.height ?? 0,
+			durationMs: media.durationMs ?? 0,
+		});
+	});
+	return inputs;
+}
+
+export async function renderChunk(params: {
 	/** This chunk's captions (ASS, timed from the chunk's start). */
 	captionsFile?: string;
 	chunk: Chunk;
@@ -563,11 +633,12 @@ async function renderChunk(params: {
 	edit: EditState;
 	inputs: Map<string, Input>;
 	helpers: Helpers;
+	layerInputs: Map<string, LayerInput>;
 	quality: number;
 	watermark: boolean;
 	output: string;
 }): Promise<void> {
-	const { chunk, plan, edit, inputs, helpers } = params;
+	const { chunk, plan, edit, inputs, helpers, layerInputs } = params;
 	const fps = plan.fps;
 	const W = plan.width;
 	const H = plan.height;
@@ -604,7 +675,10 @@ async function renderChunk(params: {
 				h: box.h,
 			});
 
-			const seekMs = Math.max(0, startMs - input.track.offsetMs);
+			const seekMs = Math.max(
+				0,
+				startMs + (piece.trackShifts[tile.trackId] ?? -input.track.offsetMs),
+			);
 			args.push(
 				...inputFlags(input.url),
 				"-ss",
@@ -673,6 +747,36 @@ async function renderChunk(params: {
 				);
 				canvas = named;
 			}
+		});
+		piece.layers.forEach((layer, i) => {
+			const input = layerInputs.get(layer.id);
+			if (!input || layer.kind === "music") return;
+			const out = `layerout${p}_${i}`;
+			if (layer.kind === "text") {
+				if (!watermarkFontPath)
+					throw new Error("The editor overlay font is unavailable.");
+				const fontSize = layerFontSize(layer.size, W, H, layer.text);
+				const { x, y, ax, ay } = layerAnchor(layer.position, W, H);
+				filters.push(
+					`[${canvas}]drawtext=fontfile=${escapeFilterPath(watermarkFontPath)}:textfile=${escapeFilterPath(input.file)}:expansion=none:fontsize=${fontSize}:fontcolor=white:borderw=${Math.max(1, Math.round(fontSize / 24))}:bordercolor=black:x=${x}-text_w*${ax}:y=${y}-text_h*${ay}[${out}]`,
+				);
+			} else {
+				const box = layerBox(layer, W, H, input.width, input.height);
+				const seek = Math.max(
+					0,
+					Math.min(startMs - layer.startMs, input.durationMs - 1000 / fps),
+				);
+				if (layer.kind === "video") args.push("-ss", sec(seek));
+				args.push("-i", input.file);
+				const layerLabel = `layerin${p}_${i}`;
+				filters.push(
+					`[${inputIndex++}:v]setpts=PTS-STARTPTS,scale=${box.w}:${box.h},format=rgba,fps=${fps},tpad=stop_mode=clone:stop_duration=${pieceSeconds + 1},trim=end_frame=${frames}[${layerLabel}]`,
+				);
+				filters.push(
+					`[${canvas}][${layerLabel}]overlay=x=${box.x}:y=${box.y}:shortest=1[${out}]`,
+				);
+			}
+			canvas = out;
 		});
 		pieceLabels.push(canvas);
 	});
@@ -864,6 +968,69 @@ async function writeTrackAudio(
 // ---------------------------------------------------------------------------
 
 /** Envelope resolution: one value per ms. */
+async function writeTimedAudio(
+	url: string,
+	plan: RenderPlan,
+	file: string,
+	inputTime: (piece: RenderPiece) => number | null,
+): Promise<void> {
+	const decoded = `${file}.source`;
+	await runFfmpeg([
+		"-y",
+		"-v",
+		"error",
+		...inputFlags(url),
+		"-i",
+		url,
+		"-vn",
+		"-ac",
+		"1",
+		"-ar",
+		String(SAMPLE_RATE),
+		"-f",
+		"s16le",
+		decoded,
+	]);
+	const source = await open(decoded, "r");
+	try {
+		let outputFrames = 0;
+		const rate = SAMPLE_RATE / plan.fps;
+		async function* buffers() {
+			for (const piece of plan.pieces) {
+				const startSample = Math.round(outputFrames * rate);
+				outputFrames += piece.endFrame - piece.startFrame;
+				let remaining = Math.round(outputFrames * rate) - startSample;
+				const at = inputTime(piece);
+				let position =
+					at === null ? null : Math.round((at * SAMPLE_RATE) / 1000);
+				while (remaining > 0) {
+					const samples = Math.min(remaining, SAMPLE_RATE);
+					const block = Buffer.alloc(samples * 2);
+					if (position !== null) {
+						const padding = Math.min(samples, Math.max(0, -position));
+						const bytes = (samples - padding) * 2;
+						if (bytes > 0) {
+							await source.read(
+								block,
+								padding * 2,
+								bytes,
+								Math.max(0, position) * 2,
+							);
+						}
+						position += samples;
+					}
+					remaining -= samples;
+					yield block;
+				}
+			}
+		}
+		await pipeline(Readable.from(buffers()), createWriteStream(file));
+	} finally {
+		await source.close();
+		await rm(decoded, { force: true });
+	}
+}
+
 const ENV_RATE = 1000;
 const ENV_DECODE_RATE = 16000;
 const SYNC_WINDOW_SECONDS = 120;
@@ -993,15 +1160,16 @@ async function syncedWavOffsetMs(input: Input): Promise<number> {
 	}
 }
 
-async function renderAudio(params: {
+export async function renderAudio(params: {
 	dir: string;
 	plan: RenderPlan;
 	edit: EditState;
 	inputs: Map<string, Input>;
+	layerInputs: Map<string, LayerInput>;
 	normalize: boolean;
 	output: string;
 }): Promise<void> {
-	const { dir, plan, edit, inputs } = params;
+	const { dir, plan, edit, inputs, layerInputs } = params;
 	const totalSeconds = plan.totalFrames / plan.fps;
 	const audible = [...inputs.values()].filter((input) => {
 		const settings = edit.tracks[input.track.id];
@@ -1011,7 +1179,11 @@ async function renderAudio(params: {
 	});
 
 	const encode = ["-c:a", "aac", "-b:a", "192k", "-ar", String(SAMPLE_RATE)];
-	if (audible.length === 0) {
+	const music = edit.layers.filter(
+		(layer) =>
+			layer.kind === "music" && layer.volume > 0 && layerInputs.has(layer.id),
+	);
+	if (audible.length === 0 && music.length === 0) {
 		await runFfmpeg([
 			"-y",
 			"-v",
@@ -1028,20 +1200,44 @@ async function renderAudio(params: {
 		return;
 	}
 
-	const raws: string[] = [];
+	const raws: { file: string; volume: number }[] = [];
 	await runPool(audible, 2, async (input, i) => {
 		const file = path.join(dir, `audio-${i}.raw`);
 		const offsetMs =
 			input.audioUrl === input.url
 				? input.track.offsetMs
 				: await syncedWavOffsetMs(input);
-		await writeTrackAudio(input, plan, file, offsetMs);
-		raws[i] = file;
+		if (edit.tracks[input.track.id]?.clips) {
+			await writeTimedAudio(input.audioUrl, plan, file, (piece) => {
+				const shift = piece.trackShifts[input.track.id];
+				return shift === undefined
+					? null
+					: frameToMs(piece.startFrame, plan.fps) +
+							shift +
+							input.track.offsetMs -
+							offsetMs;
+			});
+		} else {
+			await writeTrackAudio(input, plan, file, offsetMs);
+		}
+		raws[i] = { file, volume: edit.tracks[input.track.id]?.volume ?? 1 };
+	});
+	await runPool(music, 2, async (layer, i) => {
+		if (layer.kind !== "music") return;
+		const input = layerInputs.get(layer.id);
+		if (!input) return;
+		const file = path.join(dir, `music-${i}.raw`);
+		await writeTimedAudio(input.file, plan, file, (piece) =>
+			piece.layers.some((active) => active.id === layer.id)
+				? frameToMs(piece.startFrame, plan.fps) - layer.startMs
+				: null,
+		);
+		raws[audible.length + i] = { file, volume: layer.volume };
 	});
 
 	const args = ["-y", "-v", "error"];
 	const filters: string[] = [];
-	audible.forEach((input, i) => {
+	raws.forEach(({ file, volume }, i) => {
 		args.push(
 			"-f",
 			"s16le",
@@ -1050,14 +1246,15 @@ async function renderAudio(params: {
 			"-ac",
 			"1",
 			"-i",
-			raws[i] as string,
+			file,
 		);
-		const volume = edit.tracks[input.track.id]?.volume ?? 1;
-		filters.push(`[${i}:a]volume=${volume.toFixed(2)}[a${i}]`);
+		const cleanup =
+			edit.denoise && i < audible.length ? "afftdn=nr=10:nf=-45," : "";
+		filters.push(`[${i}:a]${cleanup}volume=${volume.toFixed(2)}[a${i}]`);
 	});
 	const mixed =
-		audible.length > 1
-			? `${audible.map((_, i) => `[a${i}]`).join("")}amix=inputs=${audible.length}:normalize=0:duration=longest`
+		raws.length > 1
+			? `${raws.map((_, i) => `[a${i}]`).join("")}amix=inputs=${raws.length}:normalize=0:duration=longest`
 			: "[a0]anull";
 	const finish = params.normalize
 		? // Podcast loudness target; loudnorm resamples internally, so set it back.

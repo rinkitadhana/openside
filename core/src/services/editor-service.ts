@@ -1,9 +1,13 @@
 import { prisma } from "../db/index.ts";
+import { addCut, keptDuration } from "../editor-shared/cutMath.ts";
+import { LAYER_POSITIONS } from "../editor-shared/layers.ts";
 import {
 	type AspectRatio,
 	type CaptionPosition,
 	type CaptionStyle,
+	type EditLayer,
 	type EditState,
+	type LayerPosition,
 	type LayoutTrack,
 	type Scene,
 	type SceneLayout,
@@ -21,6 +25,7 @@ import {
 	prepKeys,
 	requestEditorPrepare,
 } from "./editor-prepare-service.ts";
+import { loadScreenEditorTracks } from "./editor-screen-source.ts";
 import {
 	sessionEditorAllowed,
 	sessionOutputLimits,
@@ -85,12 +90,34 @@ export function parseEditState(input: unknown): EditState | null {
 	const tracks: EditState["tracks"] = {};
 	for (const [id, value] of entries) {
 		if (!ID_RE.test(id) || !value || typeof value !== "object") return null;
-		const { muted, hidden, volume } = value as Record<string, unknown>;
+		const { muted, hidden, volume, clips } = value as Record<string, unknown>;
 		const settings: TrackSettings = {};
 		if (muted === true) settings.muted = true;
 		if (hidden === true) settings.hidden = true;
 		if (typeof volume === "number" && Number.isFinite(volume) && volume < 1) {
 			settings.volume = Math.round(clamp(volume, 0, 1) * 100) / 100;
+		}
+		if (clips !== undefined) {
+			if (!Array.isArray(clips) || clips.length > 120) return null;
+			const parsed: NonNullable<TrackSettings["clips"]> = [];
+			let end = 0;
+			for (const clip of clips) {
+				if (!clip || typeof clip !== "object") return null;
+				const { sourceMs, startMs, durationMs } = clip as Record<
+					string,
+					unknown
+				>;
+				if (!isMs(sourceMs) || !isMs(startMs) || !isMs(durationMs)) return null;
+				const item = {
+					sourceMs: Math.round(sourceMs),
+					startMs: Math.round(startMs),
+					durationMs: Math.round(durationMs),
+				};
+				if (item.startMs < end || item.durationMs < 1) return null;
+				end = item.startMs + item.durationMs;
+				parsed.push(item);
+			}
+			settings.clips = parsed;
 		}
 		if (Object.keys(settings).length > 0) tracks[id] = settings;
 	}
@@ -168,7 +195,131 @@ export function parseEditState(input: unknown): EditState | null {
 		captions.highlight = cap.highlight !== false;
 	}
 
-	return { version: 2, cuts, splits, scenes, tracks, canvas, captions };
+	const wordCorrections: EditState["wordCorrections"] = {};
+	if (raw.wordCorrections !== undefined) {
+		if (
+			!raw.wordCorrections ||
+			typeof raw.wordCorrections !== "object" ||
+			Array.isArray(raw.wordCorrections)
+		)
+			return null;
+		const corrections = Object.entries(raw.wordCorrections);
+		if (corrections.length > 2000) return null;
+		for (const [key, value] of corrections) {
+			if (
+				!/^[A-Za-z0-9_-]{1,64}:\d{1,9}:\d{1,9}$/.test(key) ||
+				typeof value !== "string" ||
+				!value.trim() ||
+				value.length > 120 ||
+				/[\r\n]/.test(value)
+			)
+				return null;
+			wordCorrections[key] = value.trim();
+		}
+	}
+	const layers: EditLayer[] = [];
+	if (raw.layers !== undefined) {
+		if (!Array.isArray(raw.layers) || raw.layers.length > 12) return null;
+		const ids = new Set<string>();
+		for (const layer of raw.layers) {
+			if (!layer || typeof layer !== "object") return null;
+			const {
+				id,
+				kind,
+				startMs,
+				endMs,
+				position,
+				size,
+				text,
+				assetId,
+				name,
+				volume,
+			} = layer as Record<string, unknown>;
+			if (
+				typeof id !== "string" ||
+				!ID_RE.test(id) ||
+				ids.has(id) ||
+				!isMs(startMs) ||
+				!isMs(endMs) ||
+				Math.round(endMs) <= Math.round(startMs)
+			)
+				return null;
+			ids.add(id);
+			const time = {
+				id,
+				startMs: Math.round(startMs),
+				endMs: Math.round(endMs),
+			};
+			if (kind === "music") {
+				if (
+					!validAsset(assetId, name) ||
+					typeof volume !== "number" ||
+					!Number.isFinite(volume)
+				)
+					return null;
+				layers.push({
+					...time,
+					kind,
+					assetId: assetId as string,
+					name: name as string,
+					volume: clamp(volume, 0, 1),
+				});
+				continue;
+			}
+			if (
+				!LAYER_POSITIONS.includes(position as LayerPosition) ||
+				typeof size !== "number" ||
+				!Number.isFinite(size)
+			)
+				return null;
+			const box = {
+				position: position as LayerPosition,
+				size: clamp(size, 0.08, 0.85),
+			};
+			if (
+				kind === "text" &&
+				typeof text === "string" &&
+				text.trim() &&
+				text.length <= 80 &&
+				!/[\r\n]/.test(text)
+			) {
+				layers.push({ ...time, ...box, kind, text: text.trim() });
+			} else if (
+				(kind === "image" || kind === "video") &&
+				validAsset(assetId, name)
+			) {
+				layers.push({
+					...time,
+					...box,
+					kind,
+					assetId: assetId as string,
+					name: name as string,
+				});
+			} else return null;
+		}
+	}
+	return {
+		version: 2,
+		cuts,
+		splits,
+		scenes,
+		tracks,
+		canvas,
+		captions,
+		wordCorrections,
+		layers,
+		denoise: raw.denoise === true,
+	};
+}
+
+function validAsset(id: unknown, name: unknown): boolean {
+	return (
+		typeof id === "string" &&
+		/^[a-f0-9]{32}$/.test(id) &&
+		typeof name === "string" &&
+		name.trim().length > 0 &&
+		name.length <= 120
+	);
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +349,8 @@ export interface TrackSource extends LayoutTrack {
 
 export interface TakeSources {
 	sessionId: string;
-	spaceId: string;
+	spaceId: string | null;
+	userId: string | null;
 	title: string;
 	/** Frame rate every master of the take was normalized to. */
 	fps: number;
@@ -214,7 +366,9 @@ export async function loadTakeSources(
 		where: { id: sessionId },
 		select: {
 			id: true,
+			source: true,
 			spaceId: true,
+			userId: true,
 			title: true,
 			targetFps: true,
 			selfHosted: true,
@@ -258,7 +412,25 @@ export async function loadTakeSources(
 			},
 		},
 	});
-	if (!session?.spaceId) return null;
+	if (!session) return null;
+	if (session.source === "SCREEN_RECORDER") {
+		if (!session.userId) return null;
+		const tracks = await loadScreenEditorTracks(sessionId);
+		return {
+			sessionId,
+			spaceId: null,
+			userId: session.userId,
+			title: session.title || "Untitled recording",
+			fps: tracks[0]?.fps || session.targetFps || 30,
+			selfHosted: session.selfHosted,
+			durationMs: Math.max(
+				0,
+				...tracks.map((track) => track.offsetMs + track.durationMs),
+			),
+			tracks,
+		};
+	}
+	if (!session.spaceId) return null;
 
 	// The ALIGNED variant (black lead-in, already on the take's clock) when it
 	// exists, else RAW placed at its own start offset.
@@ -335,6 +507,7 @@ export async function loadTakeSources(
 	return {
 		sessionId: session.id,
 		spaceId: session.spaceId,
+		userId: null,
 		title: session.title || session.space?.title || "Untitled recording",
 		fps: session.targetFps || 30,
 		selfHosted: session.selfHosted,
@@ -354,6 +527,58 @@ export interface StoredEdit {
 	id: string;
 	version: number;
 	state: EditState;
+}
+
+async function getTakeEdit(
+	sessionId: string,
+	editId?: string,
+): Promise<StoredEdit | null> {
+	if (!editId) return getOrCreateMainEdit(sessionId);
+	const edit = await prisma.edit.findFirst({
+		where: { id: editId, recordingSessionId: sessionId },
+		select: { id: true, version: true, state: true },
+	});
+	return edit
+		? { ...edit, state: parseEditState(edit.state) ?? defaultEditState() }
+		: null;
+}
+
+export async function createTakeClip(
+	sessionId: string,
+	editId: string,
+	name: string,
+	startMs: number,
+	endMs: number,
+): Promise<{ id: string } | null> {
+	const [take, edit] = await Promise.all([
+		loadTakeSources(sessionId),
+		getTakeEdit(sessionId, editId),
+	]);
+	if (
+		!take ||
+		!edit ||
+		!isMs(startMs) ||
+		!isMs(endMs) ||
+		startMs >= endMs ||
+		endMs > take.durationMs
+	)
+		return null;
+	const cuts = addCut(
+		addCut(edit.state.cuts, 0, startMs, take.durationMs),
+		endMs,
+		take.durationMs,
+		take.durationMs,
+	);
+	if (keptDuration(cuts, take.durationMs) <= 0) return null;
+	return prisma.edit.create({
+		data: {
+			recordingSessionId: sessionId,
+			kind: "clip",
+			name,
+			state: { ...edit.state, cuts } as object,
+		},
+		select: { id: true },
+	});
 }
 
 /** The take's main edit, created on first open. */
@@ -439,7 +664,7 @@ export interface EditorTrack
 
 export interface EditorProject {
 	sessionId: string;
-	spaceId: string;
+	spaceId: string | null;
 	title: string;
 	durationMs: number;
 	fps: number;
@@ -447,6 +672,7 @@ export interface EditorProject {
 	maxQuality: number;
 	tracks: EditorTrack[];
 	edit: StoredEdit;
+	edits: { id: string; name: string; kind: string }[];
 }
 
 export const EXPORT_QUALITIES = [720, 1080, 2160] as const;
@@ -454,7 +680,7 @@ export const EXPORT_QUALITIES = [720, 1080, 2160] as const;
 async function maxExportQuality(take: TakeSources): Promise<number> {
 	const limits = await sessionOutputLimits({
 		spaceId: take.spaceId,
-		userId: null,
+		userId: take.userId,
 		selfHosted: take.selfHosted,
 	});
 	const allowed = EXPORT_QUALITIES.filter((q) => q <= limits.maxVideoHeight);
@@ -500,14 +726,21 @@ const toEditorTrack = async (track: TrackSource): Promise<EditorTrack> => {
 
 export async function getEditorProject(
 	sessionId: string,
+	editId?: string,
 ): Promise<EditorProject | null> {
 	const take = await loadTakeSources(sessionId);
 	if (!take) return null;
 	const [tracks, edit, maxQuality] = await Promise.all([
 		Promise.all(take.tracks.map(toEditorTrack)),
-		getOrCreateMainEdit(sessionId),
+		getTakeEdit(sessionId, editId),
 		maxExportQuality(take),
 	]);
+	if (!edit) return null;
+	const edits = await prisma.edit.findMany({
+		where: { recordingSessionId: sessionId },
+		select: { id: true, name: true, kind: true },
+		orderBy: { createdAt: "asc" },
+	});
 	// Drop settings for tracks that no longer exist (a re-finalized output).
 	const ids = new Set(tracks.map((t) => t.id));
 	for (const id of Object.keys(edit.state.tracks)) {
@@ -522,6 +755,7 @@ export async function getEditorProject(
 		maxQuality,
 		tracks,
 		edit,
+		edits,
 	};
 }
 
@@ -554,15 +788,22 @@ export async function getTrackPeaks(
 	sessionId: string,
 	outputId: string,
 ): Promise<Peaks | null | "NOT_FOUND"> {
-	const output = await prisma.finalOutput.findFirst({
-		where: {
-			id: outputId,
-			recordingSessionId: sessionId,
-			status: "READY",
-			masterKey: { not: null },
-		},
-		select: { masterKey: true, fileSize: true },
-	});
+	const screenTrack = outputId.startsWith("screen_")
+		? (await loadScreenEditorTracks(sessionId)).find(
+				(track) => track.id === outputId,
+			)
+		: undefined;
+	const output =
+		screenTrack ??
+		(await prisma.finalOutput.findFirst({
+			where: {
+				id: outputId,
+				recordingSessionId: sessionId,
+				status: "READY",
+				masterKey: { not: null },
+			},
+			select: { masterKey: true, fileSize: true },
+		}));
 	if (!output?.masterKey) return "NOT_FOUND";
 	const { peaksKey } = prepKeys({
 		masterKey: output.masterKey,
@@ -593,7 +834,7 @@ export type CreateExportResult =
 
 export async function createExport(
 	sessionId: string,
-	options: { quality: number; normalizeAudio: boolean },
+	options: { quality: number; normalizeAudio: boolean; editId?: string },
 ): Promise<CreateExportResult> {
 	const take = await loadTakeSources(sessionId);
 	if (!take)
@@ -617,7 +858,9 @@ export async function createExport(
 		};
 	}
 
-	const edit = await getOrCreateMainEdit(sessionId);
+	const edit = await getTakeEdit(sessionId, options.editId);
+	if (!edit)
+		return { ok: false, reason: "NOT_FOUND", message: "Edit not found." };
 	const active = await prisma.editExport.count({
 		where: { editId: edit.id, status: { in: ["QUEUED", "RENDERING"] } },
 	});
@@ -631,7 +874,7 @@ export async function createExport(
 
 	const limits = await sessionOutputLimits({
 		spaceId: take.spaceId,
-		userId: null,
+		userId: take.userId,
 		selfHosted: take.selfHosted,
 	});
 	const row = await prisma.editExport.create({
@@ -691,7 +934,10 @@ const safeName = (title: string) =>
  *  redeploy, or no export worker deployed at all). */
 const STALE_EXPORT_MS = 45 * 60 * 1000;
 
-export async function listExports(sessionId: string): Promise<ExportSummary[]> {
+export async function listExports(
+	sessionId: string,
+	editId?: string,
+): Promise<ExportSummary[]> {
 	// Every finished chunk bumps updatedAt, so an old one means nobody's on it.
 	await prisma.editExport.updateMany({
 		where: {
@@ -708,7 +954,10 @@ export async function listExports(sessionId: string): Promise<ExportSummary[]> {
 	const [rows, session] = await Promise.all([
 		prisma.editExport.findMany({
 			where: {
-				edit: { recordingSessionId: sessionId, kind: "main" },
+				edit: {
+					recordingSessionId: sessionId,
+					...(editId ? { id: editId } : { kind: "main" }),
+				},
 				status: { not: "CANCELED" },
 			},
 			orderBy: { createdAt: "desc" },
@@ -749,10 +998,10 @@ export async function listExports(sessionId: string): Promise<ExportSummary[]> {
 // ---------------------------------------------------------------------------
 
 type SessionAccess =
-	| { ok: true; spaceId: string }
-	| { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "NOT_SPACE" | "PLAN" };
+	| { ok: true }
+	| { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "PLAN" };
 
-/** Only the space host edits a take, and only on Pro or self-host. */
+/** Only the recording owner edits a take, and only on Pro or self-host. */
 export async function checkEditorAccess(
 	sessionId: string,
 	userId: string,
@@ -762,26 +1011,27 @@ export async function checkEditorAccess(
 		select: {
 			source: true,
 			spaceId: true,
+			userId: true,
 			selfHosted: true,
 			space: { select: { hostId: true } },
 		},
 	});
 	if (!session) return { ok: false, reason: "NOT_FOUND" };
-	if (session.source !== "SPACE" || !session.spaceId) {
-		return { ok: false, reason: "NOT_SPACE" };
-	}
-	if (session.space?.hostId !== userId) {
+	const ownerId =
+		session.source === "SPACE" ? session.space?.hostId : session.userId;
+	if (ownerId !== userId) {
 		return { ok: false, reason: "FORBIDDEN" };
 	}
 	if (
 		!(await sessionEditorAllowed({
 			spaceId: session.spaceId,
+			userId: session.userId,
 			selfHosted: session.selfHosted,
 		}))
 	) {
 		return { ok: false, reason: "PLAN" };
 	}
-	return { ok: true, spaceId: session.spaceId };
+	return { ok: true };
 }
 
 /**

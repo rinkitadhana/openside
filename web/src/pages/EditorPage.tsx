@@ -8,7 +8,7 @@ import {
   FiScissors,
 } from "react-icons/fi";
 import PricingModal from "@/components/Dashboard/PricingModal";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import EditorCanvas from "@/components/Editor/EditorCanvas";
 import EditorPanels from "@/components/Editor/EditorPanels";
 import EditorTimeline from "@/components/Editor/EditorTimeline";
@@ -31,6 +31,7 @@ import type {
 } from "@/components/Editor/editorTypes";
 import { type SaveStatus, useAutosave } from "@/components/Editor/useAutosave";
 import {
+  createClip,
   useEditorMedia,
   useEditorProject,
 } from "@/components/Editor/useEditorApi";
@@ -40,7 +41,15 @@ import {
   usePlayhead,
 } from "@/components/Editor/usePlayback";
 import PageTitle from "@/components/shared/PageTitle";
+import { useCommentsRailResizer } from "@/components/shared/CommentsRailResizer";
 import { cn } from "@/lib/utils";
+import { toast } from "@/lib/toast";
+import {
+  cutTrackRange,
+  splitTrackClip,
+  swapTrackClips,
+  trackClips,
+} from "@editor-shared/trackClips";
 
 const SaveBadge = ({ status }: { status: SaveStatus }) => {
   if (status === "conflict") {
@@ -120,7 +129,8 @@ function useShortcuts(
 ) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (e.defaultPrevented || isTyping(e.target)) return;
+      if (e.key === " " && e.target instanceof HTMLButtonElement) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const view = useEditorView.getState();
@@ -179,7 +189,13 @@ function useShortcuts(
   }, [playback, durationMs, onSplit, onDelete]);
 }
 
-const Editor = ({ project }: { project: EditorProject }) => {
+const Editor = ({
+  project,
+  openEdit,
+}: {
+  project: EditorProject;
+  openEdit: (editId: string) => void;
+}) => {
   const [ready, setReady] = useState(false);
 
   // Seed the stores before the first paint; history starts empty.
@@ -197,8 +213,30 @@ const Editor = ({ project }: { project: EditorProject }) => {
   }, [project]);
 
   const { status, flush } = useAutosave(project.sessionId, ready);
+  const onCreateClip = async (
+    name: string,
+    range: { startMs: number; endMs: number },
+  ) => {
+    if (!(await flush()))
+      throw new Error("Save the edit before creating a clip.");
+    const clip = await createClip(project.sessionId, {
+      editId: project.edit.id,
+      name,
+      ...range,
+    });
+    openEdit(clip.id);
+  };
   const transcript = useTranscriptSync(project.sessionId, project.tracks);
   const [transcriptOpen, setTranscriptOpen] = useState(true);
+  const [timelineOpen, setTimelineOpen] = useState(true);
+  const transcriptRail = useCommentsRailResizer({
+    storageKey: "openside:editor-transcript-width",
+    label: "Resize transcript",
+    side: "left",
+    defaultWidth: 340,
+    minWidth: 240,
+    maxWidth: 560,
+  });
   const playback = usePlayback(project.tracks, project.durationMs);
 
   // Play the light 720p proxies once the worker has made them; until then
@@ -225,9 +263,36 @@ const Editor = ({ project }: { project: EditorProject }) => {
   const onSplit = useCallback(() => {
     const ms = usePlayhead.getState().currentMs;
     const view = useEditorView.getState();
-    if (view.selectedSceneId) useEditStore.getState().splitScene(ms);
-    else useEditStore.getState().split(ms);
-  }, []);
+    const edit = useEditStore.getState();
+    const track = project.tracks.find(
+      (item) => item.id === view.selectedTrackId,
+    );
+    if (view.selectedSceneId) edit.splitScene(ms);
+    else if (track) {
+      const clips = trackClips(track, edit.tracks[track.id]?.clips);
+      const split = splitTrackClip(clips, ms);
+      if (split !== clips && split.length <= 120)
+        edit.setTrack(track.id, { clips: split });
+    } else edit.split(ms);
+  }, [project.tracks]);
+
+  const cut = useCallback(
+    (startMs: number, endMs: number, trackId?: string | null) => {
+      const edit = useEditStore.getState();
+      const track = project.tracks.find((item) => item.id === trackId);
+      if (!track) {
+        edit.cutRange(startMs, endMs);
+        return;
+      }
+      const clips = cutTrackRange(
+        trackClips(track, edit.tracks[track.id]?.clips),
+        startMs,
+        endMs,
+      );
+      if (clips.length <= 120) edit.setTrack(track.id, { clips });
+    },
+    [project.tracks],
+  );
 
   // Delete acts on whatever is selected.
   const onDelete = useCallback(() => {
@@ -235,7 +300,7 @@ const Editor = ({ project }: { project: EditorProject }) => {
     const edit = useEditStore.getState();
     const range = view.selection ?? view.selectedSegment;
     if (range) {
-      edit.cutRange(range.startMs, range.endMs);
+      cut(range.startMs, range.endMs, view.selectedTrackId);
       view.clearSelection();
     } else if (view.selectedCutId) {
       edit.restoreCut(view.selectedCutId);
@@ -244,7 +309,32 @@ const Editor = ({ project }: { project: EditorProject }) => {
       edit.removeScene(view.selectedSceneId);
       view.clearSelection();
     }
-  }, []);
+  }, [cut]);
+
+  const onMove = (direction: -1 | 1) => {
+    const view = useEditorView.getState();
+    const track = project.tracks.find(
+      (item) => item.id === view.selectedTrackId,
+    );
+    if (!track || !view.selectedSegment) return;
+    const edit = useEditStore.getState();
+    const clips = trackClips(track, edit.tracks[track.id]?.clips);
+    const startMs = view.selectedSegment.startMs;
+    const source = clips.find((clip) => clip.startMs === startMs);
+    const moved = swapTrackClips(clips, startMs, direction);
+    if (!source || moved === clips) return;
+    const position = moved.find((clip) => clip.sourceMs === source.sourceMs);
+    if (!position) return;
+    edit.setTrack(track.id, { clips: moved });
+    view.setSelectedSegment(
+      {
+        startMs: position.startMs,
+        endMs: position.startMs + position.durationMs,
+      },
+      track.id,
+    );
+    playback.seek(position.startMs);
+  };
 
   useShortcuts(playback, project.durationMs, onSplit, onDelete);
 
@@ -254,11 +344,15 @@ const Editor = ({ project }: { project: EditorProject }) => {
   if (!ready) return null;
 
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground">
+    <div className="flex h-dvh min-w-0 flex-col overflow-x-clip bg-background text-foreground">
       <PageTitle title={`Edit · ${project.title}`} />
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
+      <header className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border px-3 py-1 sm:flex sm:h-12 sm:gap-3 sm:py-0">
         <Link
-          to={`/dashboard/project/${project.spaceId}?recordingSessionId=${project.sessionId}`}
+          to={
+            project.spaceId
+              ? `/dashboard/project/${project.spaceId}?recordingSessionId=${project.sessionId}`
+              : `/dashboard/project/screen/${project.sessionId}`
+          }
           className="flex size-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-muted hover:text-foreground"
           aria-label="Back to project"
         >
@@ -268,7 +362,7 @@ const Editor = ({ project }: { project: EditorProject }) => {
           {project.title}
         </h1>
         <SaveBadge status={status} />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="col-span-3 flex items-center justify-end gap-2 sm:ml-auto">
           <button
             type="button"
             onClick={() => setTranscriptOpen((open) => !open)}
@@ -279,35 +373,78 @@ const Editor = ({ project }: { project: EditorProject }) => {
                 : "text-fg-muted hover:bg-muted hover:text-foreground",
             )}
             aria-pressed={transcriptOpen}
+            aria-label="Transcript"
           >
             <FiFileText className="size-3.5" />
-            Transcript
+            <span className="hidden sm:inline">Transcript</span>
           </button>
           <AspectSwitch />
           <ExportPanel
             sessionId={project.sessionId}
+            editId={project.edit.id}
             maxQuality={project.maxQuality}
             flush={flush}
           />
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      {project.edits.length > 1 && (
+        <label className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-xs text-fg-subtle">
+          Edit
+          <select
+            value={project.edit.id}
+            onChange={async (event) => {
+              const id = event.currentTarget.value;
+              if (await flush()) openEdit(id);
+              else toast.error("Save the current edit before switching.");
+            }}
+            className="h-7 max-w-[16rem] rounded-md border border-border bg-primary px-2 text-foreground"
+          >
+            {project.edits.map((edit) => (
+              <option key={edit.id} value={edit.id}>
+                {edit.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <div
+        className="relative flex min-h-0 flex-1 flex-col lg:flex-row"
+        style={transcriptRail.gridStyle}
+      >
         {transcriptOpen && (
-          <TranscriptPanel
-            tracks={project.tracks}
-            playback={playback}
-            transcript={transcript}
-          />
+          <>
+            <section
+              aria-label="Transcript"
+              className="order-2 h-[32%] min-h-0 shrink-0 border-t border-border lg:order-none lg:h-auto lg:w-[min(var(--comments-rail-width),40%)] lg:border-r lg:border-t-0"
+            >
+              <TranscriptPanel
+                tracks={project.tracks}
+                playback={playback}
+                transcript={transcript}
+                onCreateClip={onCreateClip}
+              />
+            </section>
+            {transcriptRail.handle}
+          </>
         )}
         <div className="flex min-w-0 flex-1 flex-col bg-primary/40">
           <EditorCanvas
+            sessionId={project.sessionId}
             tracks={project.tracks}
             sources={proxies}
             playback={playback}
           />
         </div>
-        <EditorPanels tracks={project.tracks} transcript={transcript} />
+        <EditorPanels
+          sessionId={project.sessionId}
+          durationMs={project.durationMs}
+          tracks={project.tracks}
+          transcript={transcript}
+          onCreateClip={onCreateClip}
+          onSeek={playback.seek}
+        />
       </div>
 
       <EditorToolbar
@@ -315,12 +452,17 @@ const Editor = ({ project }: { project: EditorProject }) => {
         playback={playback}
         onSplit={onSplit}
         onDelete={onDelete}
+        timelineOpen={timelineOpen}
+        onToggleTimeline={() => setTimelineOpen((open) => !open)}
+        onMove={onMove}
       />
       <EditorTimeline
         sessionId={project.sessionId}
         tracks={project.tracks}
         durationMs={project.durationMs}
         playback={playback}
+        collapsed={!timelineOpen}
+        onTrim={cut}
       />
     </div>
   );
@@ -365,7 +507,13 @@ const EditorUpgrade = () => {
 
 const EditorPage = () => {
   const { sessionId } = useParams<{ sessionId: string }>();
-  const { data: project, isLoading, error } = useEditorProject(sessionId);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const editId = searchParams.get("edit") || undefined;
+  const {
+    data: project,
+    isLoading,
+    error,
+  } = useEditorProject(sessionId, editId);
 
   if (isLoading) {
     return (
@@ -403,7 +551,13 @@ const EditorPage = () => {
     );
   }
 
-  return <Editor project={project} />;
+  return (
+    <Editor
+      key={project.edit.id}
+      project={project}
+      openEdit={(id) => setSearchParams({ edit: id })}
+    />
+  );
 };
 
 export default EditorPage;

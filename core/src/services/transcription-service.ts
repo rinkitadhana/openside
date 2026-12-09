@@ -27,7 +27,12 @@ import {
 	whisperTranscribe,
 } from "../lib/groq.ts";
 import { enqueueTranscribe, isQueueConfigured } from "../lib/queue.ts";
+import { probeMedia } from "../lib/video-geometry.ts";
 import { PEAKS_PER_SECOND, prepKeys } from "./editor-prepare-service.ts";
+import {
+	loadScreenEditorTracks,
+	screenEditorSessionId,
+} from "./editor-screen-source.ts";
 import { type TrackSource, loadTakeSources } from "./editor-service.ts";
 import {
 	getObjectBuffer,
@@ -106,6 +111,9 @@ async function resolveTranscriptionKey(
 		where: { id: sessionId },
 		select: {
 			selfHosted: true,
+			user: {
+				select: { selfHostConfig: { select: { groqApiKey: true } } },
+			},
 			space: {
 				select: {
 					host: {
@@ -116,7 +124,9 @@ async function resolveTranscriptionKey(
 		},
 	});
 	if (session?.selfHosted) {
-		const encrypted = session.space?.host.selfHostConfig?.groqApiKey;
+		const encrypted =
+			session.space?.host.selfHostConfig?.groqApiKey ??
+			session.user?.selfHostConfig?.groqApiKey;
 		if (!encrypted) return { ok: false, reason: "SELFHOST_KEY_MISSING" };
 		return { ok: true, key: decryptSecret(encrypted) };
 	}
@@ -376,16 +386,31 @@ export async function runTranscription(
 					: "Transcription isn't set up on this server.",
 			);
 		}
-		const output = await prisma.finalOutput.findUnique({
-			where: { id: row.outputId },
-			select: { fileSize: true, durationMs: true },
-		});
+		const screen = screenEditorSessionId(row.outputId);
+		const output = screen
+			? (await loadScreenEditorTracks(row.recordingSessionId)).find(
+					(track) => track.id === row.outputId,
+				)
+			: await prisma.finalOutput.findUnique({
+					where: { id: row.outputId },
+					select: { fileSize: true, durationMs: true },
+				});
 
 		// 1. Speech-only audio of the whole track.
 		const speech = path.join(dir, "speech.ogg");
 		const url = await presignGet(row.sourceKey, {
 			expiresInSeconds: SOURCE_URL_TTL_SECONDS,
 		});
+		if (screen) {
+			const media = await probeMedia(url);
+			if (media.hasVideo && !media.hasAudio) {
+				await prisma.transcript.update({
+					where: { id: transcriptId },
+					data: { status: "READY", wordsKey: null, wordCount: 0, error: null },
+				});
+				return;
+			}
+		}
 		await runFfmpeg(
 			["-y", "-v", "error", "-i", url, ...SPEECH_ARGS, speech],
 			EXTRACT_TIMEOUT_MS,

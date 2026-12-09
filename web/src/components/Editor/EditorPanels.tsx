@@ -4,6 +4,7 @@ import {
   FiEye,
   FiEyeOff,
   FiGrid,
+  FiImage,
   FiLayout,
   FiMic,
   FiMicOff,
@@ -18,9 +19,11 @@ import {
   FiZap,
 } from "react-icons/fi";
 import { useStore } from "zustand";
+import { suggestHighlights } from "@editor-shared/highlights";
 import Switch from "@/components/shared/ui/switch";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
+import MediaPanel from "./MediaPanel";
 import { findFillerCuts, findPauses, smartScenes } from "./autoEdit";
 import { cutAt, formatTime, keptDuration } from "./cutMath";
 import {
@@ -42,7 +45,7 @@ import type {
 import { sceneLabel } from "./EditorTimeline";
 import { type TranscriptState, useTranscriptWords } from "./transcriptStore";
 import { usePlayhead } from "./usePlayback";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 // ---------------------------------------------------------------------------
 // Shared bits
@@ -645,9 +648,16 @@ const FREQUENCIES = [
 const AiPanel = ({
   tracks,
   transcript,
+  onCreateClip,
+  onSeek,
 }: {
   tracks: EditorTrack[];
   transcript: TranscriptState;
+  onCreateClip: (
+    name: string,
+    range: { startMs: number; endMs: number },
+  ) => Promise<void>;
+  onSeek: (ms: number) => void;
 }) => {
   const peaks = usePeaks((s) => s.peaks);
   const [minPauseMs, setMinPauseMs] = useState(1000);
@@ -657,6 +667,8 @@ const AiPanel = ({
   const loaded = withAudio.filter((t) => peaks[t.id]).length;
   const ready = withAudio.length > 0 && loaded === withAudio.length;
   const cams = tracks.filter((t) => t.hasVideo && !t.isScreenShare);
+  const denoise = useEditStore((state) => state.denoise);
+  const setDenoise = useEditStore((state) => state.setDenoise);
 
   const removePauses = () => {
     const edit = useEditStore.getState();
@@ -763,9 +775,98 @@ const AiPanel = ({
             : "Apply smart layouts"}
         </button>
       </Section>
+      <Section
+        title="Audio cleanup"
+        hint="Reduce steady background noise on recording tracks in the exported video."
+      >
+        <label className="flex items-center justify-between gap-2 text-xs text-foreground">
+          Reduce background noise
+          <input
+            type="checkbox"
+            checked={denoise}
+            onChange={(event) => setDenoise(event.currentTarget.checked)}
+            className="size-4 accent-brand"
+          />
+        </label>
+      </Section>
+      <Highlights
+        transcript={transcript}
+        onCreateClip={onCreateClip}
+        onSeek={onSeek}
+      />
     </>
   );
 };
+
+function Highlights({
+  transcript,
+  onCreateClip,
+  onSeek,
+}: {
+  transcript: TranscriptState;
+  onCreateClip: (
+    name: string,
+    range: { startMs: number; endMs: number },
+  ) => Promise<void>;
+  onSeek: (ms: number) => void;
+}) {
+  const words = useTranscriptWords((state) => state.words);
+  const cuts = useEditStore((state) => state.cuts);
+  const durationMs = useEditStore((state) => state.durationMs);
+  const [creating, setCreating] = useState(false);
+  const highlights = useMemo(
+    () => suggestHighlights(words, cuts, durationMs),
+    [words, cuts, durationMs],
+  );
+  return (
+    <Section
+      title="Suggested highlights"
+      hint="Find short passages in the transcript and save them as separate clips."
+    >
+      {transcript.status !== "ready" ? (
+        <NeedsTranscript transcript={transcript} />
+      ) : highlights.length === 0 ? (
+        <p className="text-xs text-fg-subtle">
+          No complete passages found in this edit.
+        </p>
+      ) : (
+        highlights.map((highlight) => (
+          <div
+            key={highlight.startMs}
+            className="space-y-2 rounded-md border border-border p-2"
+          >
+            <button
+              type="button"
+              onClick={() => onSeek(highlight.startMs)}
+              className="block text-left text-xs leading-relaxed hover:underline"
+            >
+              {highlight.name}
+              <span className="ml-1 text-fg-subtle">
+                {formatTime(highlight.endMs - highlight.startMs, false)}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={quietBtn}
+              disabled={creating}
+              onClick={async () => {
+                setCreating(true);
+                try {
+                  await onCreateClip(highlight.name, highlight);
+                } catch {
+                  toast.error("Could not create the highlight clip.");
+                  setCreating(false);
+                }
+              }}
+            >
+              Create highlight clip
+            </button>
+          </div>
+        ))
+      )}
+    </Section>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Rail + panel
@@ -776,15 +877,27 @@ const PANELS: { id: PanelId; label: string; icon: ReactNode }[] = [
   { id: "design", label: "Design", icon: <FiDroplet className="size-4" /> },
   { id: "captions", label: "Captions", icon: <FiType className="size-4" /> },
   { id: "tracks", label: "Tracks", icon: <FiMic className="size-4" /> },
+  { id: "media", label: "Media", icon: <FiImage className="size-4" /> },
   { id: "ai", label: "AI tools", icon: <FiZap className="size-4" /> },
 ];
 
 const EditorPanels = ({
+  sessionId,
+  durationMs,
   tracks,
   transcript,
+  onCreateClip,
+  onSeek,
 }: {
+  sessionId: string;
+  durationMs: number;
   tracks: EditorTrack[];
   transcript: TranscriptState;
+  onCreateClip: (
+    name: string,
+    range: { startMs: number; endMs: number },
+  ) => Promise<void>;
+  onSeek: (ms: number) => void;
 }) => {
   const panel = useEditorView((s) => s.panel);
   const setPanel = useEditorView((s) => s.setPanel);
@@ -793,9 +906,9 @@ const EditorPanels = ({
   const active = PANELS.find((p) => p.id === panel);
 
   return (
-    <div className="flex min-h-0 shrink-0 border-l border-border">
+    <div className="relative z-20 flex min-h-0 shrink-0 border-t border-border lg:z-auto lg:border-l lg:border-t-0">
       {active && (
-        <div className="flex w-72 min-h-0 flex-col border-r border-border bg-background">
+        <div className="absolute inset-x-0 bottom-full flex max-h-[44dvh] min-h-0 flex-col border-y border-border bg-background lg:static lg:max-h-none lg:w-72 lg:border-y-0 lg:border-r">
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-4">
             <h2 className="text-sm font-semibold text-foreground">
               {active.label}
@@ -814,17 +927,29 @@ const EditorPanels = ({
             {panel === "design" && <DesignPanel />}
             {panel === "tracks" && <TracksPanel tracks={tracks} />}
             {panel === "captions" && <CaptionsPanel transcript={transcript} />}
+            {panel === "media" && (
+              <MediaPanel sessionId={sessionId} durationMs={durationMs} />
+            )}
             {panel === "ai" && (
-              <AiPanel tracks={tracks} transcript={transcript} />
+              <AiPanel
+                tracks={tracks}
+                transcript={transcript}
+                onCreateClip={onCreateClip}
+                onSeek={onSeek}
+              />
             )}
           </div>
         </div>
       )}
-      <nav className="flex w-16 shrink-0 flex-col items-center gap-1 bg-primary py-2">
+      <nav
+        aria-label="Editor tools"
+        className="flex w-full shrink-0 items-center justify-center gap-1 overflow-x-auto bg-primary lg:w-16 lg:flex-col lg:justify-start lg:py-2"
+      >
         {PANELS.map((p) => (
           <button
             key={p.id}
             type="button"
+            aria-pressed={panel === p.id}
             onClick={() => setPanel(panel === p.id ? null : p.id)}
             className={cn(
               "flex w-14 flex-col items-center gap-1 rounded-lg py-2 text-[10px] font-medium transition-colors cursor-pointer",

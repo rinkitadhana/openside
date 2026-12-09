@@ -270,10 +270,15 @@ export async function sessionNeedsWatermark(owner: {
  */
 export async function sessionEditorAllowed(owner: {
 	spaceId: string | null;
+	userId?: string | null;
 	selfHosted?: boolean | null;
 }): Promise<boolean> {
 	try {
-		if (!owner.spaceId) return false;
+		if (!owner.spaceId) {
+			return owner.userId
+				? (await getEntitlements(owner.userId, owner.selfHosted)).editor
+				: false;
+		}
 		const space = await prisma.space.findUnique({
 			where: { id: owner.spaceId },
 			select: { hostId: true },

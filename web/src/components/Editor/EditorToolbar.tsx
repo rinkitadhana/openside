@@ -1,5 +1,10 @@
 import {
   FiColumns,
+  FiArrowLeft,
+  FiArrowRight,
+  FiLink,
+  FiChevronDown,
+  FiChevronUp,
   FiCornerUpLeft,
   FiCornerUpRight,
   FiPause,
@@ -18,7 +23,7 @@ import { useEditorView, useEditStore } from "./editorStore";
 import { type Playback, usePlayhead } from "./usePlayback";
 
 const btn =
-  "flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40 cursor-pointer";
+  "flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40 cursor-pointer";
 
 const Clock = ({ durationMs }: { durationMs: number }) => {
   const currentMs = usePlayhead((s) => s.currentMs);
@@ -41,16 +46,25 @@ const EditorToolbar = ({
   playback,
   onSplit,
   onDelete,
+  timelineOpen,
+  onToggleTimeline,
+  onMove,
 }: {
   durationMs: number;
   playback: Playback;
   onSplit: () => void;
   onDelete: () => void;
+  timelineOpen: boolean;
+  onToggleTimeline: () => void;
+  onMove: (direction: -1 | 1) => void;
 }) => {
   const playing = usePlayhead((s) => s.playing);
   const selection = useEditorView((s) => s.selection);
   const selectedSegment = useEditorView((s) => s.selectedSegment);
   const selectedCutId = useEditorView((s) => s.selectedCutId);
+  const selectedTrackId = useEditorView((s) => s.selectedTrackId);
+  const independent = useEditorView((s) => s.independent);
+  const setIndependent = useEditorView((s) => s.setIndependent);
   const pxPerSec = useEditorView((s) => s.pxPerSec);
   const setPxPerSec = useEditorView((s) => s.setPxPerSec);
   const temporal = useEditStore.temporal;
@@ -59,7 +73,7 @@ const EditorToolbar = ({
   const canCut = !!selection || !!selectedSegment;
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-t border-border bg-primary px-3">
+    <div className="flex h-12 shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-t border-border bg-primary px-3">
       <button
         type="button"
         className={btn}
@@ -72,7 +86,7 @@ const EditorToolbar = ({
       <button
         type="button"
         onClick={playback.toggle}
-        className="flex size-8 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 cursor-pointer"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 cursor-pointer"
         aria-label={playing ? "Pause" : "Play"}
         title={playing ? "Pause (Space)" : "Play (Space)"}
       >
@@ -96,6 +110,37 @@ const EditorToolbar = ({
       </div>
 
       <div className="mx-2 h-5 w-px bg-border" />
+
+      <button
+        type="button"
+        aria-pressed={independent}
+        aria-label="Edit tracks independently"
+        onClick={() => setIndependent(!independent)}
+        className={cn(btn, independent && "bg-muted")}
+      >
+        <FiLink className="size-3.5" />
+        {independent ? "Independent" : "Linked tracks"}
+      </button>
+      {selectedTrackId && selectedSegment && (
+        <>
+          <button
+            type="button"
+            className={btn}
+            onClick={() => onMove(-1)}
+            aria-label="Move clip earlier"
+          >
+            <FiArrowLeft className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            className={btn}
+            onClick={() => onMove(1)}
+            aria-label="Move clip later"
+          >
+            <FiArrowRight className="size-3.5" />
+          </button>
+        </>
+      )}
 
       <button
         type="button"
@@ -176,6 +221,21 @@ const EditorToolbar = ({
           title="Zoom in (+)"
         >
           <FiZoomIn className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          className={btn}
+          onClick={onToggleTimeline}
+          aria-expanded={timelineOpen}
+          aria-controls="editor-timeline"
+          aria-label={timelineOpen ? "Collapse timeline" : "Expand timeline"}
+          title={timelineOpen ? "Collapse timeline" : "Expand timeline"}
+        >
+          {timelineOpen ? (
+            <FiChevronDown className="size-4" />
+          ) : (
+            <FiChevronUp className="size-4" />
+          )}
         </button>
       </div>
     </div>

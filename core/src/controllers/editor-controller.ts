@@ -2,9 +2,15 @@ import type { Response } from "express";
 import type { AuthenticatedRequest } from "../middlewares/auth-middleware";
 import { findOrCreateUser } from "../services/auth-service";
 import {
+	beginEditorAsset,
+	getEditorAssetUrl,
+	validEditorAsset,
+} from "../services/editor-assets-service.ts";
+import {
 	cancelOrDeleteExport,
 	checkEditorAccess,
 	createExport,
+	createTakeClip,
 	getEditorMedia,
 	getEditorProject,
 	getTrackPeaks,
@@ -20,8 +26,7 @@ import { serializeBigInt } from "../utils/serialize";
 
 const ACCESS_ERRORS = {
 	NOT_FOUND: { status: 404, message: "Recording not found!" },
-	FORBIDDEN: { status: 403, message: "Only the host can edit this recording!" },
-	NOT_SPACE: { status: 400, message: "Only meeting recordings can be edited!" },
+	FORBIDDEN: { status: 403, message: "Only the recording owner can edit it." },
 	PLAN: {
 		status: 403,
 		message: "The editor is available on Pro and self-host.",
@@ -29,7 +34,7 @@ const ACCESS_ERRORS = {
 	},
 } as const;
 
-/** Auth + host check shared by every editor route. Sends the error itself. */
+/** Auth and ownership check shared by every editor route. */
 async function authorize(
 	req: AuthenticatedRequest,
 	res: Response,
@@ -73,7 +78,9 @@ export async function getEditorProjectController(
 	try {
 		const sessionId = await authorize(req, res);
 		if (!sessionId) return;
-		const project = await getEditorProject(sessionId);
+		const editId =
+			typeof req.query.edit === "string" ? req.query.edit : undefined;
+		const project = await getEditorProject(sessionId, editId);
 		if (!project) {
 			res
 				.status(404)
@@ -166,6 +173,95 @@ export async function getEditorMediaController(
 	}
 }
 
+export async function createEditorAssetController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const { mime, size } = req.body ?? {};
+		if (!validEditorAsset(mime, size)) {
+			res.status(400).json({
+				success: false,
+				message: "Choose a supported media file up to 50 MB.",
+			});
+			return;
+		}
+		const data = await beginEditorAsset(sessionId, mime, size);
+		res.status(data ? 201 : 404).json({ success: !!data, data });
+	} catch (error) {
+		console.error("[API] Could not prepare editor upload:", error);
+		res
+			.status(500)
+			.json({ success: false, message: "Could not prepare the upload." });
+	}
+}
+
+export async function getEditorAssetController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const id = typeof req.params.assetId === "string" ? req.params.assetId : "";
+		const url = await getEditorAssetUrl(sessionId, id);
+		res.status(url ? 200 : 404).json({ success: !!url, data: url });
+	} catch (error) {
+		console.error("[API] Could not load editor asset:", error);
+		res
+			.status(500)
+			.json({ success: false, message: "Could not load the media." });
+	}
+}
+
+export async function createClipController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	try {
+		const sessionId = await authorize(req, res);
+		if (!sessionId) return;
+		const { editId, name, startMs, endMs } = req.body ?? {};
+		if (
+			typeof editId !== "string" ||
+			!editId ||
+			typeof name !== "string" ||
+			!name.trim() ||
+			name.length > 80 ||
+			typeof startMs !== "number" ||
+			typeof endMs !== "number"
+		) {
+			res.status(400).json({
+				success: false,
+				message: "Enter a clip name and select a range.",
+			});
+			return;
+		}
+		const clip = await createTakeClip(
+			sessionId,
+			editId,
+			name.trim(),
+			startMs,
+			endMs,
+		);
+		if (!clip) {
+			res.status(400).json({
+				success: false,
+				message: "Select a range with playable content.",
+			});
+			return;
+		}
+		res.status(201).json({ success: true, data: clip });
+	} catch (error) {
+		console.error("[API] Failed to create a clip:", error);
+		res
+			.status(500)
+			.json({ success: false, message: "Could not create the clip." });
+	}
+}
+
 export async function createExportController(
 	req: AuthenticatedRequest,
 	res: Response,
@@ -175,7 +271,13 @@ export async function createExportController(
 		if (!sessionId) return;
 		const quality = Number(req.body?.quality);
 		const normalizeAudio = req.body?.normalizeAudio !== false;
-		const result = await createExport(sessionId, { quality, normalizeAudio });
+		const editId =
+			typeof req.body?.editId === "string" ? req.body.editId : undefined;
+		const result = await createExport(sessionId, {
+			quality,
+			normalizeAudio,
+			editId,
+		});
 		if (!result.ok) {
 			const status =
 				result.reason === "NOT_FOUND"
@@ -208,7 +310,9 @@ export async function listExportsController(
 	try {
 		const sessionId = await authorize(req, res);
 		if (!sessionId) return;
-		const exports = await listExports(sessionId);
+		const editId =
+			typeof req.query.edit === "string" ? req.query.edit : undefined;
+		const exports = await listExports(sessionId, editId);
 		res.json({
 			success: true,
 			data: serializeBigInt(exports),

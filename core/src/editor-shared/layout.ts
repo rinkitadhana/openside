@@ -1,3 +1,4 @@
+import { trackSourceMs } from "./trackClips";
 import type {
 	AspectRatio,
 	CanvasSettings,
@@ -39,8 +40,7 @@ export function visibleTracks<T extends LayoutTrack>(
 		(t) =>
 			t.hasVideo &&
 			!settings[t.id]?.hidden &&
-			ms >= t.offsetMs &&
-			ms < t.offsetMs + t.durationMs,
+			trackSourceMs(t, settings[t.id]?.clips, ms) !== null,
 	);
 }
 

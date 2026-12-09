@@ -3,6 +3,7 @@ import {
   FiChevronDown,
   FiChevronUp,
   FiDownload,
+  FiEdit2,
   FiFileText,
   FiLoader,
   FiSearch,
@@ -10,12 +11,13 @@ import {
 import {
   buildCaptionCues,
   CAPTION_MAX_CHARS,
+  captionWordKey,
   cutTimeMapper,
 } from "@editor-shared/captions";
 import { cn } from "@/lib/utils";
 import { cutAt, formatTime } from "./cutMath";
 import { useEditorView, useEditStore } from "./editorStore";
-import type { Cut, EditorTrack } from "./editorTypes";
+import type { Cut, EditorTrack, Selection } from "./editorTypes";
 import {
   type TranscriptState,
   useTranscriptWords,
@@ -101,10 +103,12 @@ const TranscriptPanel = ({
   tracks,
   playback,
   transcript,
+  onCreateClip,
 }: {
   tracks: EditorTrack[];
   playback: Playback;
   transcript: TranscriptState;
+  onCreateClip: (name: string, selection: Selection) => Promise<void>;
 }) => {
   const words = useTranscriptWords((s) => s.words);
   const cuts = useEditStore((s) => s.cuts);
@@ -113,6 +117,17 @@ const TranscriptPanel = ({
   const bodyRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
+  const [selectedWord, setSelectedWord] = useState<string | null>(null);
+  const [correction, setCorrection] = useState("");
+  const [correcting, setCorrecting] = useState(false);
+  const [clipName, setClipName] = useState<string | null>(null);
+  const [clipError, setClipError] = useState("");
+  const [creatingClip, setCreatingClip] = useState(false);
+  const word =
+    selectedWord === null
+      ? undefined
+      : words.find((item) => captionWordKey(item) === selectedWord);
+  const clipRange = selection ?? word;
   /** Pause auto-scroll for a moment after the user scrolls by hand. */
   const userScrolledAt = useRef(0);
 
@@ -228,16 +243,23 @@ const TranscriptPanel = ({
     const view = useEditorView.getState();
     if (a === null) return;
     if (sel && !sel.isCollapsed && b !== null && a !== b) {
+      setSelectedWord(null);
+      setCorrecting(false);
       const first = words[Math.min(a, b)];
       const last = words[Math.max(a, b)];
       if (!first || !last) return;
-      view.setSelection({ startMs: first.startMs, endMs: last.endMs });
+      const endMs = words
+        .slice(Math.min(a, b), Math.max(a, b) + 1)
+        .reduce((end, item) => Math.max(end, item.endMs), last.endMs);
+      view.setSelection({ startMs: first.startMs, endMs });
       playback.seek(first.startMs);
       sel.removeAllRanges();
       return;
     }
     const word = words[a];
     if (!word) return;
+    setSelectedWord(captionWordKey(word));
+    setCorrecting(false);
     const cut = cutAt(
       useEditStore.getState().cuts,
       (word.startMs + word.endMs) / 2,
@@ -278,7 +300,7 @@ const TranscriptPanel = ({
   };
 
   return (
-    <div className="flex w-[340px] min-h-0 shrink-0 flex-col border-r border-border bg-background">
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
         <FiFileText className="size-4 text-fg-subtle" />
         <h2 className="text-sm font-semibold text-foreground">Transcript</h2>
@@ -347,6 +369,129 @@ const TranscriptPanel = ({
         </div>
       )}
 
+      {clipRange && (
+        <div className="flex shrink-0 flex-wrap gap-2 border-b border-border px-3 py-1.5">
+          {correcting && word ? (
+            <form
+              className="flex min-w-0 flex-1 items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!correction.trim()) return;
+                useEditStore
+                  .getState()
+                  .correctWord(captionWordKey(word), correction);
+                setCorrecting(false);
+              }}
+            >
+              <input
+                autoFocus
+                aria-label="Corrected transcript text"
+                value={correction}
+                onChange={(event) => setCorrection(event.target.value)}
+                maxLength={120}
+                className="h-8 min-w-0 flex-1 rounded-md border border-border bg-primary px-2 text-sm"
+              />
+              <button
+                type="submit"
+                className="rounded-md bg-foreground px-2 py-1.5 text-xs text-background"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setCorrecting(false)}
+                className="px-1 text-xs text-fg-subtle"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : word && clipName === null ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCorrection(word.text);
+                setCorrecting(true);
+              }}
+              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-subtle hover:bg-muted hover:text-foreground"
+            >
+              <FiEdit2 className="size-3" />
+              Correct word
+            </button>
+          ) : null}
+          {clipName !== null ? (
+            <form
+              className="flex min-w-0 flex-1 items-center gap-2"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (!clipName.trim() || creatingClip) return;
+                setCreatingClip(true);
+                setClipError("");
+                try {
+                  await onCreateClip(clipName.trim(), {
+                    startMs: clipRange.startMs,
+                    endMs: clipRange.endMs,
+                  });
+                } catch (error) {
+                  const message = error as {
+                    response?: { data?: { message?: string } };
+                    message?: string;
+                  };
+                  setClipError(
+                    message.response?.data?.message ??
+                      message.message ??
+                      "Could not create the clip.",
+                  );
+                  setCreatingClip(false);
+                }
+              }}
+            >
+              <input
+                autoFocus
+                aria-label="Clip name"
+                required
+                maxLength={80}
+                value={clipName}
+                onChange={(event) => setClipName(event.target.value)}
+                className="h-8 min-w-0 flex-1 rounded-md border border-border bg-primary px-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={creatingClip}
+                className="rounded-md bg-foreground px-2 py-1.5 text-xs text-background disabled:opacity-50"
+              >
+                Create
+              </button>
+              <button
+                type="button"
+                disabled={creatingClip}
+                onClick={() => {
+                  setClipName(null);
+                  setClipError("");
+                }}
+                className="px-1 text-xs text-fg-subtle"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : !correcting ? (
+            <button
+              type="button"
+              onClick={() => {
+                setClipName("");
+                setClipError("");
+              }}
+              className="rounded-md px-2 py-1 text-xs text-fg-subtle hover:bg-muted hover:text-foreground"
+            >
+              Create clip
+            </button>
+          ) : null}
+          {clipError && (
+            <p role="alert" className="basis-full text-xs text-danger">
+              {clipError}
+            </p>
+          )}
+        </div>
+      )}
       <div
         ref={bodyRef}
         onMouseUp={transcript.status === "ready" ? onMouseUp : undefined}

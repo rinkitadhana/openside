@@ -13,7 +13,7 @@ export type {
 import type { EditState } from "@editor-shared/types";
 
 export interface EditorTrack {
-  /** FinalOutput id of the file the editor plays. */
+  /** Stable id of the file the editor plays. */
   id: string;
   name: string;
   avatar: string | null;
@@ -34,11 +34,12 @@ export interface EditorTrack {
 
 export interface EditorProject {
   sessionId: string;
-  spaceId: string;
+  spaceId: string | null;
   title: string;
   durationMs: number;
   tracks: EditorTrack[];
   edit: { id: string; version: number; state: EditState };
+  edits: { id: string; name: string; kind: string }[];
   /** Frame rate exports are rendered at. */
   fps: number;
   /** Highest export quality the owner's plan allows (short side, px). */

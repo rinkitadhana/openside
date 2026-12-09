@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import type { EditLayer } from "@editor-shared/types";
 import api from "@/lib/axiosInstance";
 import type { EditState, EditorProject, TrackPeaks } from "./editorTypes";
 
@@ -8,21 +9,77 @@ interface ApiResponse<T> {
   message: string;
 }
 
-export const useEditorProject = (sessionId: string | undefined) =>
+export const useEditorProject = (
+  sessionId: string | undefined,
+  editId?: string,
+) =>
   useQuery({
-    queryKey: ["editor-project", sessionId],
+    queryKey: ["editor-project", sessionId, editId],
     queryFn: async () => {
       const { data } = await api.get<ApiResponse<EditorProject>>(
         `/editor/${sessionId}`,
+        { params: { edit: editId } },
       );
       return data.data;
     },
     enabled: !!sessionId,
     // Presigned media URLs expire; never refetch underneath a playing editor.
     staleTime: Infinity,
+    gcTime: 0,
     refetchOnWindowFocus: false,
     retry: false,
   });
+
+export async function createClip(
+  sessionId: string,
+  body: { editId: string; name: string; startMs: number; endMs: number },
+): Promise<{ id: string }> {
+  const { data } = await api.post<ApiResponse<{ id: string }>>(
+    `/editor/${sessionId}/clips`,
+    body,
+  );
+  return data.data;
+}
+
+export async function uploadEditorAsset(
+  sessionId: string,
+  file: File,
+): Promise<string> {
+  const { data } = await api.post<
+    ApiResponse<{ id: string; uploadUrl: string }>
+  >(`/editor/${sessionId}/assets`, { mime: file.type, size: file.size });
+  const response = await fetch(data.data.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": file.type },
+    body: file,
+  });
+  if (!response.ok) throw new Error("Could not upload the selected media.");
+  return data.data.id;
+}
+
+export function useEditorAssetUrls(sessionId: string, layers: EditLayer[]) {
+  const ids = [
+    ...new Set(
+      layers.flatMap((layer) => (layer.kind === "text" ? [] : [layer.assetId])),
+    ),
+  ];
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ["editor-asset", sessionId, id],
+      queryFn: async () => {
+        const { data } = await api.get<ApiResponse<string>>(
+          `/editor/${sessionId}/assets/${id}`,
+        );
+        return { id, url: data.data };
+      },
+      staleTime: 60 * 60 * 1000,
+    })),
+    combine: (results) =>
+      Object.fromEntries(
+        results.flatMap(({ data }) => (data ? [[data.id, data.url]] : [])),
+      ),
+  });
+}
 
 const decodePeaks = (base64: string): Uint8Array => {
   const binary = atob(base64);
@@ -113,12 +170,13 @@ export const isActiveExport = (e: EditorExport) =>
   e.status === "QUEUED" || e.status === "RENDERING";
 
 /** Exports of the take's edit; polls while one is rendering. */
-export const useExports = (sessionId: string) =>
+export const useExports = (sessionId: string, editId: string) =>
   useQuery({
-    queryKey: ["editor-exports", sessionId],
+    queryKey: ["editor-exports", sessionId, editId],
     queryFn: async () => {
       const { data } = await api.get<ApiResponse<EditorExport[]>>(
         `/editor/${sessionId}/exports`,
+        { params: { edit: editId } },
       );
       return data.data;
     },
@@ -129,7 +187,7 @@ export const useExports = (sessionId: string) =>
 
 export async function startExport(
   sessionId: string,
-  body: { quality: number; normalizeAudio: boolean },
+  body: { quality: number; normalizeAudio: boolean; editId: string },
 ): Promise<{ exportId: string }> {
   const { data } = await api.post<ApiResponse<{ exportId: string }>>(
     `/editor/${sessionId}/exports`,

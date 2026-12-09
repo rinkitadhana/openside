@@ -6,7 +6,7 @@ import { useEntitlements } from "@/hooks/useUsage";
 import { toast } from "@/lib/toast";
 
 /**
- * Opens a meeting take in the editor. Pro and self-host only: on the free plan
+ * Opens a recording in the editor. Pro and self-host only: on the free plan
  * it shows the plan picker instead. The server enforces this too
  * (EDITOR_REQUIRES_PRO).
  */

@@ -8,6 +8,7 @@ import {
   FiMonitor,
 } from "react-icons/fi";
 import { cn } from "@/lib/utils";
+import { clipAt, trackClips } from "@editor-shared/trackClips";
 import { cutAt, formatTime, segmentAt } from "./cutMath";
 import { sceneAt, useEditorView, useEditStore, usePeaks } from "./editorStore";
 import type { EditorTrack, Scene } from "./editorTypes";
@@ -17,8 +18,8 @@ import { useTrackPeaks } from "./useEditorApi";
 const RULER_H = 28;
 const SCENES_H = 30;
 const ROW_H = 56;
+const MEDIA_ROW_H = 28;
 const ROWS_TOP = RULER_H + SCENES_H;
-const HEADER_W = 200;
 const DRAG_THRESHOLD_PX = 4;
 const SNAP_PX = 6;
 const BOUNDARY_GRAB_PX = 5;
@@ -129,8 +130,22 @@ const PeaksLoader = ({
 
 type Drag =
   | { kind: "scrub" }
-  | { kind: "rows"; startX: number; startMs: number; moved: boolean }
+  | {
+      kind: "rows";
+      startX: number;
+      startMs: number;
+      moved: boolean;
+      trackId?: string;
+    }
   | { kind: "scene"; startX: number; ms: number; moved: boolean }
+  | {
+      kind: "trim";
+      startMs: number;
+      endMs: number;
+      edge: "start" | "end";
+      trackId: string | null;
+      ms: number;
+    }
   | {
       kind: "boundary";
       sceneId: string;
@@ -139,16 +154,44 @@ type Drag =
       ms: number;
     };
 
+const CompactTimeline = ({
+  durationMs,
+  playback,
+}: {
+  durationMs: number;
+  playback: Playback;
+}) => {
+  const currentMs = usePlayhead((state) => state.currentMs);
+  return (
+    <div className="flex h-9 items-center border-t border-border bg-background px-4">
+      <input
+        type="range"
+        aria-label="Timeline playhead"
+        aria-valuetext={formatTime(currentMs)}
+        min={0}
+        max={durationMs}
+        value={Math.round(currentMs)}
+        onChange={(event) => playback.seek(event.currentTarget.valueAsNumber)}
+        className="w-full cursor-pointer accent-brand"
+      />
+    </div>
+  );
+};
+
 const EditorTimeline = ({
   sessionId,
   tracks,
   durationMs,
   playback,
+  collapsed,
+  onTrim,
 }: {
   sessionId: string;
   tracks: EditorTrack[];
   durationMs: number;
   playback: Playback;
+  collapsed: boolean;
+  onTrim: (startMs: number, endMs: number, trackId?: string | null) => void;
 }) => {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -157,10 +200,12 @@ const EditorTimeline = ({
   /** Time (s) + x (px) to hold still across the next zoom change. */
   const zoomAnchor = useRef<{ sec: number; x: number } | null>(null);
   const pxPerSec = useEditorView((s) => s.pxPerSec);
+  const layers = useEditStore((s) => s.layers);
   const pxPerSecRef = useRef(pxPerSec);
   const fitted = useRef(false);
 
-  const height = ROWS_TOP + tracks.length * ROW_H;
+  const tracksEnd = ROWS_TOP + tracks.length * ROW_H;
+  const height = tracksEnd + layers.length * MEDIA_ROW_H;
   const totalWidth = Math.ceil((durationMs / 1000) * pxPerSec) + 1;
 
   // --- drawing -------------------------------------------------------------
@@ -171,6 +216,7 @@ const EditorTimeline = ({
     const scroller = scrollerRef.current;
     if (!canvas || !scroller) return;
     const width = scroller.clientWidth;
+    if (!width) return;
     const dpr = window.devicePixelRatio || 1;
     if (canvas.width !== Math.round(width * dpr)) {
       canvas.width = Math.round(width * dpr);
@@ -286,53 +332,95 @@ const EditorTimeline = ({
       ctx.fillRect(0, top + ROW_H - 1, width, 1);
       ctx.globalAlpha = 1;
 
-      const x0 = Math.max(0, xOf(track.offsetMs));
-      const x1 = Math.min(width, xOf(track.offsetMs + track.durationMs));
-      if (x1 <= x0) return;
-      const pad = 6;
-      ctx.fillStyle = muted;
-      ctx.beginPath();
-      ctx.roundRect(x0, top + pad, x1 - x0, ROW_H - pad * 2 - 1, 6);
-      ctx.fill();
-
-      const p = peaks[track.id];
-      if (!p || p.data.length === 0) return;
-      const mid = top + ROW_H / 2;
-      const maxHalf = (ROW_H - pad * 2 - 8) / 2;
       const settings = edit.tracks[track.id];
-      const gain = settings?.muted ? 0 : (settings?.volume ?? 1);
-      ctx.fillStyle = settings?.muted ? border : fg;
-      ctx.globalAlpha = settings?.muted ? 1 : 0.5;
-      for (let x = Math.floor(x0); x < x1; x++) {
-        const t0 = (x + scroll) / pps - track.offsetMs / 1000;
-        const t1 = (x + 1 + scroll) / pps - track.offsetMs / 1000;
-        const i0 = Math.max(0, Math.floor(t0 * p.peaksPerSecond));
-        const i1 = Math.min(
-          p.data.length,
-          Math.max(i0 + 1, Math.ceil(t1 * p.peaksPerSecond)),
-        );
-        let peak = 0;
-        for (let k = i0; k < i1; k++) peak = Math.max(peak, p.data[k] ?? 0);
-        const h = Math.max(
-          0.5,
-          (peak / 255) * maxHalf * (settings?.muted ? 1 : Math.max(0.15, gain)),
-        );
-        ctx.fillRect(x, mid - h, 1, h * 2);
+      for (const clip of trackClips(track, settings?.clips)) {
+        const x0 = Math.max(0, xOf(clip.startMs));
+        const x1 = Math.min(width, xOf(clip.startMs + clip.durationMs));
+        if (x1 <= x0) continue;
+        const pad = 6;
+        ctx.fillStyle = muted;
+        ctx.beginPath();
+        ctx.roundRect(x0, top + pad, x1 - x0, ROW_H - pad * 2 - 1, 6);
+        ctx.fill();
+
+        const p = peaks[track.id];
+        if (!p || p.data.length === 0) continue;
+        const mid = top + ROW_H / 2;
+        const maxHalf = (ROW_H - pad * 2 - 8) / 2;
+        const gain = settings?.muted ? 0 : (settings?.volume ?? 1);
+        ctx.fillStyle = settings?.muted ? border : fg;
+        ctx.globalAlpha = settings?.muted ? 1 : 0.5;
+        for (let x = Math.floor(x0); x < x1; x++) {
+          const shift = (clip.sourceMs - clip.startMs) / 1000;
+          const t0 = (x + scroll) / pps + shift;
+          const t1 = (x + 1 + scroll) / pps + shift;
+          const i0 = Math.max(0, Math.floor(t0 * p.peaksPerSecond));
+          const i1 = Math.min(
+            p.data.length,
+            Math.max(i0 + 1, Math.ceil(t1 * p.peaksPerSecond)),
+          );
+          let peak = 0;
+          for (let k = i0; k < i1; k++) peak = Math.max(peak, p.data[k] ?? 0);
+          const h = Math.max(
+            0.5,
+            (peak / 255) *
+              maxHalf *
+              (settings?.muted ? 1 : Math.max(0.15, gain)),
+          );
+          ctx.fillRect(x, mid - h, 1, h * 2);
+        }
+        ctx.globalAlpha = 1;
       }
+    });
+
+    edit.layers.forEach((layer, i) => {
+      const y = tracksEnd + i * MEDIA_ROW_H;
+      const x0 = Math.max(0, xOf(layer.startMs));
+      const x1 = Math.min(width, xOf(layer.endMs));
+      if (x1 <= x0) return;
+      ctx.fillStyle = sceneColor[layer.kind === "music" ? "solo" : "screen"];
+      ctx.globalAlpha = 0.3;
+      ctx.fillRect(x0, y + 4, x1 - x0, MEDIA_ROW_H - 8);
       ctx.globalAlpha = 1;
     });
 
+    const selectedRow = view.selectedTrackId
+      ? tracks.findIndex((track) => track.id === view.selectedTrackId)
+      : -1;
+    const selectionTop =
+      selectedRow < 0 ? ROWS_TOP : ROWS_TOP + selectedRow * ROW_H;
+    const selectionHeight = selectedRow < 0 ? height - selectionTop : ROW_H;
     // Selected piece
     if (view.selectedSegment) {
-      const x0 = xOf(view.selectedSegment.startMs);
-      const x1 = xOf(view.selectedSegment.endMs);
+      const x0 = xOf(
+        d?.kind === "trim" && d.edge === "start"
+          ? d.ms
+          : view.selectedSegment.startMs,
+      );
+      const x1 = xOf(
+        d?.kind === "trim" && d.edge === "end"
+          ? d.ms
+          : view.selectedSegment.endMs,
+      );
       ctx.fillStyle = brand;
       ctx.globalAlpha = 0.12;
-      ctx.fillRect(x0, ROWS_TOP, x1 - x0, height - ROWS_TOP);
+      ctx.fillRect(x0, selectionTop, x1 - x0, selectionHeight);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = brand;
       ctx.lineWidth = 2;
-      ctx.strokeRect(x0 + 1, ROWS_TOP + 1, x1 - x0 - 2, height - ROWS_TOP - 2);
+      ctx.strokeRect(
+        x0 + 1,
+        selectionTop + 1,
+        x1 - x0 - 2,
+        selectionHeight - 2,
+      );
+      ctx.fillRect(x0, selectionTop + 8, 3, Math.max(0, selectionHeight - 16));
+      ctx.fillRect(
+        x1 - 3,
+        selectionTop + 8,
+        3,
+        Math.max(0, selectionHeight - 16),
+      );
     }
 
     // Edit points
@@ -388,10 +476,10 @@ const EditorTimeline = ({
       const x1 = xOf(view.selection.endMs);
       ctx.fillStyle = brand;
       ctx.globalAlpha = 0.2;
-      ctx.fillRect(x0, RULER_H, x1 - x0, height - RULER_H);
+      ctx.fillRect(x0, selectionTop, x1 - x0, selectionHeight);
       ctx.globalAlpha = 1;
-      ctx.fillRect(x0, RULER_H, 1.5, height - RULER_H);
-      ctx.fillRect(x1 - 1.5, RULER_H, 1.5, height - RULER_H);
+      ctx.fillRect(x0, selectionTop, 1.5, selectionHeight);
+      ctx.fillRect(x1 - 1.5, selectionTop, 1.5, selectionHeight);
     }
 
     // Past the end of the take
@@ -537,12 +625,40 @@ const EditorTimeline = ({
     };
   };
 
+  const trimEdgeNear = (ms: number, y: number) => {
+    if (y < ROWS_TOP) return null;
+    const { selectedSegment, selectedTrackId } = useEditorView.getState();
+    const row = tracks[Math.floor((y - ROWS_TOP) / ROW_H)];
+    if (
+      !selectedSegment ||
+      !row ||
+      (selectedTrackId && row.id !== selectedTrackId)
+    )
+      return null;
+    const tolerance = (BOUNDARY_GRAB_PX / pxPerSecRef.current) * 1000;
+    const startDistance = Math.abs(selectedSegment.startMs - ms);
+    const endDistance = Math.abs(selectedSegment.endMs - ms);
+    if (Math.min(startDistance, endDistance) > tolerance) return null;
+    const edge =
+      startDistance <= endDistance ? ("start" as const) : ("end" as const);
+    return {
+      kind: "trim" as const,
+      ...selectedSegment,
+      edge,
+      trackId: selectedTrackId,
+      ms: edge === "start" ? selectedSegment.startMs : selectedSegment.endMs,
+    };
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
     const ms = msAt(e.clientX);
-    if (y < RULER_H) {
+    const trim = trimEdgeNear(ms, y);
+    if (trim) {
+      drag.current = trim;
+    } else if (y < RULER_H) {
       drag.current = { kind: "scrub" };
       useEditorView.getState().clearSelection();
       playback.seek(ms);
@@ -551,12 +667,20 @@ const EditorTimeline = ({
       drag.current = boundary
         ? { kind: "boundary", ...boundary, ms }
         : { kind: "scene", startX: e.clientX, ms, moved: false };
+    } else if (y >= tracksEnd) {
+      drag.current = { kind: "scrub" };
+      playback.seek(ms);
+      useEditorView.getState().setPanel("media");
     } else {
+      const track = useEditorView.getState().independent
+        ? tracks[Math.floor((y - ROWS_TOP) / ROW_H)]
+        : undefined;
       drag.current = {
         kind: "rows",
         startX: e.clientX,
         startMs: snap(ms),
         moved: false,
+        trackId: track?.id,
       };
     }
   };
@@ -568,7 +692,8 @@ const EditorTimeline = ({
       // Resize cursor over a draggable scene edge.
       const y = e.clientY - canvas.getBoundingClientRect().top;
       const overEdge =
-        y >= RULER_H && y < ROWS_TOP && boundaryNear(msAt(e.clientX));
+        (y >= RULER_H && y < ROWS_TOP && boundaryNear(msAt(e.clientX))) ||
+        trimEdgeNear(msAt(e.clientX), y);
       canvas.style.cursor = overEdge
         ? "col-resize"
         : y < ROWS_TOP
@@ -577,6 +702,15 @@ const EditorTimeline = ({
       return;
     }
     const ms = msAt(e.clientX);
+    if (d.kind === "trim") {
+      const minimum = Math.min(50, d.endMs - d.startMs);
+      d.ms =
+        d.edge === "start"
+          ? Math.min(d.endMs - minimum, Math.max(d.startMs, snap(ms)))
+          : Math.min(d.endMs, Math.max(d.startMs + minimum, snap(ms)));
+      invalidate();
+      return;
+    }
     if (d.kind === "scrub") {
       playback.seek(ms);
       return;
@@ -590,10 +724,13 @@ const EditorTimeline = ({
     if (!d.moved && Math.abs(e.clientX - d.startX) < DRAG_THRESHOLD_PX) return;
     d.moved = true;
     const end = snap(ms);
-    useEditorView.getState().setSelection({
-      startMs: Math.min(d.startMs, end),
-      endMs: Math.max(d.startMs, end),
-    });
+    useEditorView.getState().setSelection(
+      {
+        startMs: Math.min(d.startMs, end),
+        endMs: Math.max(d.startMs, end),
+      },
+      d.trackId,
+    );
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -602,6 +739,14 @@ const EditorTimeline = ({
     if (!d) return;
     const view = useEditorView.getState();
     const edit = useEditStore.getState();
+    if (d.kind === "trim") {
+      const a = d.edge === "start" ? d.startMs : d.ms;
+      const b = d.edge === "start" ? d.ms : d.endMs;
+      if (b > a) onTrim(a, b, d.trackId);
+      view.clearSelection();
+      invalidate();
+      return;
+    }
     if (d.kind === "boundary") {
       // One history step for the whole drag.
       edit.setScenes(
@@ -622,7 +767,17 @@ const EditorTimeline = ({
     const ms = msAt(e.clientX);
     const cut = cutAt(edit.cuts, ms);
     if (cut) view.setSelectedCut(cut.id);
-    else
+    else if (d.trackId) {
+      const track = tracks.find((item) => item.id === d.trackId);
+      const clip =
+        track && clipAt(trackClips(track, edit.tracks[track.id]?.clips), ms);
+      view.setSelectedSegment(
+        clip
+          ? { startMs: clip.startMs, endMs: clip.startMs + clip.durationMs }
+          : null,
+        d.trackId,
+      );
+    } else
       view.setSelectedSegment(
         segmentAt(edit.cuts, edit.splits, durationMs, ms),
       );
@@ -654,45 +809,66 @@ const EditorTimeline = ({
   }, []);
 
   return (
-    <div className="flex max-h-[40vh] shrink-0 overflow-y-auto border-t border-border bg-background">
+    <div id="editor-timeline" className="min-h-0 shrink-0">
       {tracks.map((track) => (
         <PeaksLoader key={track.id} sessionId={sessionId} trackId={track.id} />
       ))}
+      {collapsed && (
+        <CompactTimeline durationMs={durationMs} playback={playback} />
+      )}
       <div
-        className="shrink-0 border-r border-border bg-primary"
-        style={{ width: HEADER_W }}
+        hidden={collapsed}
+        className={cn(
+          "max-h-[40vh] overflow-x-hidden overflow-y-auto border-t border-border bg-background",
+          collapsed ? "hidden" : "flex",
+        )}
       >
-        <div className="border-b border-border" style={{ height: RULER_H }} />
-        <div
-          className="flex items-center gap-2 border-b border-border px-3 text-[11px] font-medium text-fg-subtle"
-          style={{ height: SCENES_H }}
-        >
-          <FiLayout className="size-3.5" />
-          Scenes
+        <div className="w-28 shrink-0 border-r border-border bg-primary sm:w-[200px]">
+          <div className="border-b border-border" style={{ height: RULER_H }} />
+          <div
+            className="flex items-center gap-2 border-b border-border px-3 text-[11px] font-medium text-fg-subtle"
+            style={{ height: SCENES_H }}
+          >
+            <FiLayout className="size-3.5" />
+            Scenes
+          </div>
+          {tracks.map((track) => (
+            <TrackHeader key={track.id} track={track} />
+          ))}
+          {layers.map((layer) => (
+            <div
+              key={layer.id}
+              style={{ height: MEDIA_ROW_H }}
+              className="truncate border-b border-border px-3 py-1 text-xs text-fg-subtle"
+            >
+              {layer.kind === "text" ? layer.text : layer.name}
+            </div>
+          ))}
         </div>
-        {tracks.map((track) => (
-          <TrackHeader key={track.id} track={track} />
-        ))}
-      </div>
-      <div className="relative min-w-0 flex-1" style={{ height: height + 12 }}>
         <div
-          ref={scrollerRef}
-          onScroll={invalidate}
-          className="absolute inset-0 overflow-x-auto overflow-y-hidden"
+          className="relative min-w-0 flex-1"
+          style={{ height: height + 12 }}
         >
-          <div style={{ width: totalWidth, height: 1 }} />
+          <div
+            ref={scrollerRef}
+            onScroll={invalidate}
+            className="absolute inset-0 overflow-x-auto overflow-y-hidden"
+          >
+            <div style={{ width: totalWidth, height: 1 }} />
+          </div>
+          <canvas
+            ref={canvasRef}
+            aria-label="Editing timeline"
+            className="absolute left-0 top-0 touch-none"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={() => {
+              drag.current = null;
+              invalidate();
+            }}
+          />
         </div>
-        <canvas
-          ref={canvasRef}
-          className="absolute left-0 top-0 touch-none"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={() => {
-            drag.current = null;
-            invalidate();
-          }}
-        />
       </div>
     </div>
   );
