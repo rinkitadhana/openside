@@ -26,6 +26,7 @@ import { DEFAULT_FPS, clampFps } from "@/lib/recordingConstants";
 import type { CallExitReason } from "./CallExitScreen";
 import AppLoader from "@/components/shared/AppLoader";
 import LiveKitControls from "./livekit/LiveKitControls";
+import Teleprompter from "./livekit/Teleprompter";
 import LiveKitVideoStage from "./livekit/LiveKitVideoStage";
 import {
   StartingMediaContext,
@@ -136,6 +137,8 @@ const LiveKitSpaceScreen = ({
   // (Pin), so pinning a user and clicking their card are the same action.
   const [spotlightKey, setSpotlightKey] = useState<string | null>(null);
   const [deafened, setDeafened] = useState(false);
+  const [teleprompterOpen, setTeleprompterOpen] = useState(false);
+  const callOptionsButton = useRef<HTMLButtonElement>(null);
   const [isLeaving, setIsLeaving] = useState(false);
   // Populated by RecordingProvider with a "finish my recording now" function, so
   // leaving mid-recording flushes + uploads + completes before we disconnect.
@@ -763,7 +766,7 @@ const LiveKitSpaceScreen = ({
           <LiveKitReactionsProvider>
           <CameraPreviewProvider>
             <div className="relative flex min-h-0 flex-1">
-              <div className="min-w-0 flex-1">
+              <div className="relative min-w-0 flex-1">
                 <LiveKitVideoStage
                   deafened={deafened}
                   isHost={isHost || isHostHint}
@@ -773,6 +776,16 @@ const LiveKitSpaceScreen = ({
                   roomCode={roomCode}
                   spaceId={spaceData?.id}
                 />
+                {isHost && user && spaceData && teleprompterOpen && (
+                  <Teleprompter
+                    key={spaceData.id}
+                    storageKey={`openside:teleprompter:${user.id}:${spaceData.id}`}
+                    onClose={() => {
+                      setTeleprompterOpen(false);
+                      callOptionsButton.current?.focus({ preventScroll: true });
+                    }}
+                  />
+                )}
               </div>
               <LiveKitReactionsOverlay />
               <AudioOnlyController
@@ -814,6 +827,9 @@ const LiveKitSpaceScreen = ({
                 toggleSidebar={toggleSidebar}
                 usingHeadphones={headphonesOverride ?? !echoCancellation}
                 onHeadphonesChange={setHeadphonesOverride}
+                teleprompterOpen={teleprompterOpen}
+                optionsButtonRef={callOptionsButton}
+                onToggleTeleprompter={() => setTeleprompterOpen((open) => !open)}
               />
             </div>
           </CameraPreviewProvider>
