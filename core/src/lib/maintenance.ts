@@ -14,6 +14,7 @@ import {
 	reconcileLiveKitState,
 	reconcilePendingEgress,
 } from "../services/livekit-webhook-service.ts";
+import { reconcileLivestreams } from "../services/livestream-service.ts";
 import { retryRecordingCleanup } from "../services/recording-cleanup-service.ts";
 import { sweepAbandonedRecordingRequestSubmissions } from "../services/recording-request-service.ts";
 import { reconcileStaleRecordingSessions } from "../services/recording-service.ts";
@@ -69,6 +70,13 @@ const maintenanceTasks: MaintenanceTask[] = [
 		name: "Egress reconcile sweep",
 		intervalMs: Number(process.env.EGRESS_POLL_INTERVAL_MS) || 30 * 1000,
 		run: reconcilePendingEgress,
+		nextRunAt: 0,
+		running: false,
+	},
+	{
+		name: "Livestream reconcile sweep",
+		intervalMs: 30 * 1000,
+		run: reconcileLivestreams,
 		nextRunAt: 0,
 		running: false,
 	},

@@ -174,8 +174,36 @@ model Space {
   participants      SpaceParticipant[]
   recordingSessions RecordingSession[]
   finalOutputs      FinalOutput[]
+  livestream        SpaceLivestream?
 
   @@index([hostId, createdAt])
+}
+
+model SpaceLivestream {
+  spaceId     String              @id
+  space       Space               @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  attemptId   String
+  destination LivestreamDestination
+  status      LivestreamStatus
+  egressId    String?             @unique
+  requestedAt DateTime
+  updatedAt   DateTime            @updatedAt
+
+  @@index([status, updatedAt])
+}
+
+enum LivestreamDestination {
+  youtube
+  twitch
+}
+
+enum LivestreamStatus {
+  starting
+  live
+  reconnecting
+  stopping
+  stopped
+  failed
 }
 
 enum SpaceStatus {
