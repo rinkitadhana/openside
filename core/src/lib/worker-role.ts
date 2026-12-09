@@ -2,13 +2,14 @@
  * Worker roles.
  *
  * Finalization runs on its own worker service so it never waits behind (or
- * crashes alongside) other media work. Every other queue - transcodes today,
- * more later - runs on the `general` worker, which can scale out independently.
+ * crashes alongside) other media work. Editor exports get their own `export`
+ * service too: a long 4K render must not hold up downloads or previews. Every
+ * other queue runs on the `general` worker, which scales out independently.
  * A worker with no role consumes every queue: the single-worker setup used in
  * local dev and by older deploys.
  */
 
-export const WORKER_ROLES = ["finalize", "general"] as const;
+export const WORKER_ROLES = ["finalize", "general", "export"] as const;
 export type WorkerRole = (typeof WORKER_ROLES)[number];
 
 function isWorkerRole(value: string): value is WorkerRole {
@@ -24,6 +25,6 @@ export function resolveWorkerRole(): WorkerRole | null {
 	if (!value) return null;
 	if (isWorkerRole(value)) return value;
 	throw new Error(
-		`Unknown worker role "${value}" - expected ${WORKER_ROLES.join(" or ")}.`,
+		`Unknown worker role "${value}" - expected ${WORKER_ROLES.join(", ")}.`,
 	);
 }

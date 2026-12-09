@@ -1,0 +1,806 @@
+import { prisma } from "../db/index.ts";
+import {
+	type AspectRatio,
+	type CaptionPosition,
+	type CaptionStyle,
+	type EditState,
+	type LayoutTrack,
+	type Scene,
+	type SceneLayout,
+	type TrackSettings,
+	defaultCaptions,
+	defaultEditState,
+} from "../editor-shared/types.ts";
+import {
+	enqueueExport,
+	isQueueConfigured,
+	removeQueuedExport,
+} from "../lib/queue.ts";
+import {
+	PEAKS_PER_SECOND,
+	prepKeys,
+	requestEditorPrepare,
+} from "./editor-prepare-service.ts";
+import {
+	sessionEditorAllowed,
+	sessionOutputLimits,
+} from "./entitlements-service.ts";
+import {
+	deleteObjects,
+	getObjectBuffer,
+	objectExists,
+	presignGet,
+} from "./storage-service.ts";
+
+export type { EditState } from "../editor-shared/types.ts";
+
+// ---------------------------------------------------------------------------
+// Edit state validation
+// ---------------------------------------------------------------------------
+
+// Together these keep a worst-case save under the editor route's 2 MB limit.
+const MAX_CUTS = 10000;
+const MAX_SPLITS = 5000;
+const MAX_SCENES = 2000;
+const MAX_TRACKS = 64;
+const EDITOR_URL_TTL_SECONDS = 12 * 60 * 60;
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const LAYOUTS: SceneLayout[] = ["grid", "solo", "screen"];
+const ASPECTS: AspectRatio[] = ["16:9", "1:1", "9:16"];
+const CAPTION_STYLES: CaptionStyle[] = ["outline", "box"];
+const CAPTION_POSITIONS: CaptionPosition[] = ["bottom", "middle", "top"];
+
+const isMs = (v: unknown): v is number =>
+	typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 1e9;
+const clamp = (v: number, min: number, max: number) =>
+	Math.min(max, Math.max(min, v));
+
+/** Validate and normalize a client-sent (or stored) edit; null when malformed. */
+export function parseEditState(input: unknown): EditState | null {
+	if (!input || typeof input !== "object") return null;
+	const raw = input as Record<string, unknown>;
+	if (raw.version !== 1 && raw.version !== 2) return null;
+	if (!Array.isArray(raw.cuts) || raw.cuts.length > MAX_CUTS) return null;
+	if (!raw.tracks || typeof raw.tracks !== "object") return null;
+	const base = defaultEditState();
+
+	const cuts: EditState["cuts"] = [];
+	for (const cut of raw.cuts) {
+		if (!cut || typeof cut !== "object") return null;
+		const { id, startMs, endMs } = cut as Record<string, unknown>;
+		if (typeof id !== "string" || !ID_RE.test(id)) return null;
+		if (!isMs(startMs) || !isMs(endMs) || endMs <= startMs) return null;
+		cuts.push({ id, startMs: Math.round(startMs), endMs: Math.round(endMs) });
+	}
+	cuts.sort((a, b) => a.startMs - b.startMs);
+	for (let i = 1; i < cuts.length; i++) {
+		const prev = cuts[i - 1];
+		const cur = cuts[i];
+		if (prev && cur && cur.startMs < prev.endMs) return null;
+	}
+
+	const entries = Object.entries(raw.tracks as Record<string, unknown>);
+	if (entries.length > MAX_TRACKS) return null;
+	const tracks: EditState["tracks"] = {};
+	for (const [id, value] of entries) {
+		if (!ID_RE.test(id) || !value || typeof value !== "object") return null;
+		const { muted, hidden, volume } = value as Record<string, unknown>;
+		const settings: TrackSettings = {};
+		if (muted === true) settings.muted = true;
+		if (hidden === true) settings.hidden = true;
+		if (typeof volume === "number" && Number.isFinite(volume) && volume < 1) {
+			settings.volume = Math.round(clamp(volume, 0, 1) * 100) / 100;
+		}
+		if (Object.keys(settings).length > 0) tracks[id] = settings;
+	}
+
+	// v1 saves had only cuts + mute/hide; everything else takes the defaults.
+	if (raw.version === 1) return { ...base, cuts, tracks };
+
+	if (!Array.isArray(raw.splits) || raw.splits.length > MAX_SPLITS) return null;
+	if (!raw.splits.every(isMs)) return null;
+	const splits = [...new Set(raw.splits.map((ms) => Math.round(ms)))].sort(
+		(a, b) => a - b,
+	);
+
+	if (
+		!Array.isArray(raw.scenes) ||
+		raw.scenes.length === 0 ||
+		raw.scenes.length > MAX_SCENES
+	) {
+		return null;
+	}
+	const scenes: Scene[] = [];
+	for (const scene of raw.scenes) {
+		if (!scene || typeof scene !== "object") return null;
+		const { id, startMs, layout, focusId } = scene as Record<string, unknown>;
+		if (typeof id !== "string" || !ID_RE.test(id)) return null;
+		if (!isMs(startMs)) return null;
+		if (!LAYOUTS.includes(layout as SceneLayout)) return null;
+		if (
+			focusId !== undefined &&
+			(typeof focusId !== "string" || !ID_RE.test(focusId))
+		) {
+			return null;
+		}
+		scenes.push({
+			id,
+			startMs: Math.round(startMs),
+			layout: layout as SceneLayout,
+			...(focusId ? { focusId: focusId as string } : {}),
+		});
+	}
+	scenes.sort((a, b) => a.startMs - b.startMs);
+	// The first scene always covers the start of the take.
+	if (scenes[0]) scenes[0].startMs = 0;
+
+	const c = raw.canvas as Record<string, unknown> | undefined;
+	if (!c || typeof c !== "object") return null;
+	if (!ASPECTS.includes(c.aspect as AspectRatio)) return null;
+	if (typeof c.background !== "string" || !COLOR_RE.test(c.background)) {
+		return null;
+	}
+	if (typeof c.radius !== "number" || typeof c.spacing !== "number")
+		return null;
+	const canvas: EditState["canvas"] = {
+		aspect: c.aspect as AspectRatio,
+		background: c.background.toLowerCase(),
+		radius: Math.round(clamp(c.radius, 0, 64)),
+		spacing: Math.round(clamp(c.spacing, 0, 64)),
+		showNames: c.showNames !== false,
+	};
+
+	// Captions came later: older saves simply don't have them.
+	const captions = defaultCaptions();
+	const cap = raw.captions as Record<string, unknown> | undefined;
+	if (cap !== undefined) {
+		if (!cap || typeof cap !== "object") return null;
+		if (!CAPTION_STYLES.includes(cap.style as CaptionStyle)) return null;
+		if (!CAPTION_POSITIONS.includes(cap.position as CaptionPosition)) {
+			return null;
+		}
+		if (typeof cap.size !== "number" || !Number.isFinite(cap.size)) return null;
+		captions.enabled = cap.enabled === true;
+		captions.style = cap.style as CaptionStyle;
+		captions.position = cap.position as CaptionPosition;
+		captions.size = Math.round(clamp(cap.size, 24, 120));
+		captions.highlight = cap.highlight !== false;
+	}
+
+	return { version: 2, cuts, splits, scenes, tracks, canvas, captions };
+}
+
+// ---------------------------------------------------------------------------
+// Tracks of a take
+// ---------------------------------------------------------------------------
+
+/** One playable file per participant recording, as both editor and export see it. */
+export interface TrackSource extends LayoutTrack {
+	/** FinalOutput id. */
+	id: string;
+	name: string;
+	avatar: string | null;
+	width: number | null;
+	height: number | null;
+	fps: number | null;
+	mimeType: string | null;
+	masterKey: string;
+	fileSize: bigint | null;
+	/** Best audio for export: the lossless mic WAV when the participant has
+	 *  one, else the master's own audio. */
+	audioKey: string;
+	/** Where the audio file's t=0 sits on the take's timeline. The WAV starts
+	 *  with the RAW camera master, so it has the RAW offset even when the
+	 *  picture comes from the ALIGNED file (which starts at 0). */
+	audioOffsetMs: number;
+}
+
+export interface TakeSources {
+	sessionId: string;
+	spaceId: string;
+	title: string;
+	/** Frame rate every master of the take was normalized to. */
+	fps: number;
+	selfHosted: boolean | null;
+	durationMs: number;
+	tracks: TrackSource[];
+}
+
+export async function loadTakeSources(
+	sessionId: string,
+): Promise<TakeSources | null> {
+	const session = await prisma.recordingSession.findUnique({
+		where: { id: sessionId },
+		select: {
+			id: true,
+			spaceId: true,
+			title: true,
+			targetFps: true,
+			selfHosted: true,
+			space: { select: { title: true } },
+			finalOutputs: {
+				where: {
+					type: "PER_PARTICIPANT",
+					variant: { in: ["RAW", "ALIGNED"] },
+					status: "READY",
+					masterKey: { not: null },
+				},
+				select: {
+					id: true,
+					variant: true,
+					sourceRecordingId: true,
+					masterKey: true,
+					audioWavKey: true,
+					fileSize: true,
+					mimeType: true,
+					durationMs: true,
+					width: true,
+					height: true,
+					fps: true,
+					hasVideo: true,
+					hasAudio: true,
+					sourceRecording: {
+						select: {
+							id: true,
+							isScreenShare: true,
+							startOffsetMs: true,
+							createdAt: true,
+							participant: {
+								select: {
+									displayName: true,
+									user: { select: { name: true, avatar: true } },
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	});
+	if (!session?.spaceId) return null;
+
+	// The ALIGNED variant (black lead-in, already on the take's clock) when it
+	// exists, else RAW placed at its own start offset.
+	const bySource = new Map<string, typeof session.finalOutputs>();
+	for (const output of session.finalOutputs) {
+		if (!output.sourceRecordingId || !output.sourceRecording) continue;
+		const list = bySource.get(output.sourceRecordingId) ?? [];
+		list.push(output);
+		bySource.set(output.sourceRecordingId, list);
+	}
+
+	// RAW master t=0 = the track's first chunk, which sits startOffsetMs +
+	// firstChunk.startMs into the take (same math finalization uses).
+	const recordingIds = [...bySource.keys()];
+	const firstChunks = recordingIds.length
+		? await prisma.recordingSegment.groupBy({
+				by: ["participantRecordingId"],
+				where: { participantRecordingId: { in: recordingIds } },
+				_min: { startMs: true },
+			})
+		: [];
+	const firstChunkStart = new Map(
+		firstChunks.map((row) => [
+			row.participantRecordingId,
+			row._min.startMs ?? 0,
+		]),
+	);
+
+	const ordered = [...bySource.values()].sort((a, b) => {
+		const ra = a[0]?.sourceRecording;
+		const rb = b[0]?.sourceRecording;
+		// Cameras before screen shares, then in join order.
+		if (!!ra?.isScreenShare !== !!rb?.isScreenShare) {
+			return ra?.isScreenShare ? 1 : -1;
+		}
+		return (ra?.createdAt.getTime() ?? 0) - (rb?.createdAt.getTime() ?? 0);
+	});
+
+	const tracks: TrackSource[] = [];
+	for (const list of ordered) {
+		const aligned = list.find((o) => o.variant === "ALIGNED");
+		const output = aligned ?? list.find((o) => o.variant === "RAW");
+		const rec = output?.sourceRecording;
+		if (!output?.masterKey || !rec) continue;
+		const rawOffsetMs = Math.max(
+			0,
+			(rec.startOffsetMs ?? 0) + (firstChunkStart.get(rec.id) ?? 0),
+		);
+		const offsetMs = aligned ? 0 : rawOffsetMs;
+		const person =
+			rec.participant?.displayName || rec.participant?.user?.name || null;
+		tracks.push({
+			id: output.id,
+			name: `${person ?? `Participant ${tracks.length + 1}`}${
+				rec.isScreenShare ? " · Screen" : ""
+			}`,
+			avatar: rec.participant?.user?.avatar ?? null,
+			isScreenShare: rec.isScreenShare,
+			hasVideo: !!output.hasVideo,
+			hasAudio: !!output.hasAudio,
+			width: output.width,
+			height: output.height,
+			fps: output.fps,
+			durationMs: output.durationMs ?? 0,
+			offsetMs,
+			mimeType: output.mimeType,
+			masterKey: output.masterKey,
+			fileSize: output.fileSize,
+			audioKey: output.audioWavKey ?? output.masterKey,
+			audioOffsetMs: output.audioWavKey ? rawOffsetMs : offsetMs,
+		});
+	}
+
+	return {
+		sessionId: session.id,
+		spaceId: session.spaceId,
+		title: session.title || session.space?.title || "Untitled recording",
+		fps: session.targetFps || 30,
+		selfHosted: session.selfHosted,
+		durationMs: tracks.reduce(
+			(max, track) => Math.max(max, track.offsetMs + track.durationMs),
+			0,
+		),
+		tracks,
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Edits
+// ---------------------------------------------------------------------------
+
+export interface StoredEdit {
+	id: string;
+	version: number;
+	state: EditState;
+}
+
+/** The take's main edit, created on first open. */
+export async function getOrCreateMainEdit(
+	sessionId: string,
+): Promise<StoredEdit> {
+	const existing = await prisma.edit.findFirst({
+		where: { recordingSessionId: sessionId, kind: "main" },
+		orderBy: { createdAt: "asc" },
+		select: { id: true, version: true, state: true },
+	});
+	if (existing) {
+		return {
+			id: existing.id,
+			version: existing.version,
+			state: parseEditState(existing.state) ?? defaultEditState(),
+		};
+	}
+	const state = defaultEditState();
+	const created = await prisma.edit.create({
+		data: {
+			recordingSessionId: sessionId,
+			kind: "main",
+			name: "Main edit",
+			state: state as object,
+		},
+		select: { id: true, version: true },
+	});
+	return { ...created, state };
+}
+
+export type SaveEditResult =
+	| { ok: true; version: number }
+	| { ok: false; reason: "NOT_FOUND" }
+	| { ok: false; reason: "CONFLICT"; version: number };
+
+/**
+ * Save only if nobody saved since `version`: a stale tab gets CONFLICT
+ * instead of silently overwriting newer work.
+ */
+export async function saveEdit(
+	sessionId: string,
+	editId: string,
+	version: number,
+	state: EditState,
+): Promise<SaveEditResult> {
+	const updated = await prisma.edit.updateMany({
+		where: { id: editId, recordingSessionId: sessionId, version },
+		data: { state: state as object, version: { increment: 1 } },
+	});
+	if (updated.count === 1) return { ok: true, version: version + 1 };
+	const current = await prisma.edit.findFirst({
+		where: { id: editId, recordingSessionId: sessionId },
+		select: { version: true },
+	});
+	if (!current) return { ok: false, reason: "NOT_FOUND" };
+	return { ok: false, reason: "CONFLICT", version: current.version };
+}
+
+// ---------------------------------------------------------------------------
+// The editor's view of a take
+// ---------------------------------------------------------------------------
+
+export interface EditorTrack
+	extends Omit<
+		TrackSource,
+		"masterKey" | "fileSize" | "fps" | "audioKey" | "audioOffsetMs"
+	> {
+	url: string;
+	/** Light 720p preview copy; null until the prep job has made it. */
+	proxyUrl: string | null;
+}
+
+export interface EditorProject {
+	sessionId: string;
+	spaceId: string;
+	title: string;
+	durationMs: number;
+	fps: number;
+	/** Highest export quality the owner's plan allows. */
+	maxQuality: number;
+	tracks: EditorTrack[];
+	edit: StoredEdit;
+}
+
+export const EXPORT_QUALITIES = [720, 1080, 2160] as const;
+
+async function maxExportQuality(take: TakeSources): Promise<number> {
+	const limits = await sessionOutputLimits({
+		spaceId: take.spaceId,
+		userId: null,
+		selfHosted: take.selfHosted,
+	});
+	const allowed = EXPORT_QUALITIES.filter((q) => q <= limits.maxVideoHeight);
+	return allowed[allowed.length - 1] ?? 720;
+}
+
+/** Media URLs per track; asks the worker for any prep that's missing. */
+async function trackMedia(
+	track: TrackSource,
+): Promise<{ url: string; proxyUrl: string | null }> {
+	const keys = prepKeys(track);
+	const [url, hasProxy, hasPeaks] = await Promise.all([
+		// The player keeps making range requests for as long as the editor is
+		// open, so links must outlive a long editing session.
+		presignGet(track.masterKey, { expiresInSeconds: EDITOR_URL_TTL_SECONDS }),
+		track.hasVideo ? objectExists(keys.proxyKey) : Promise.resolve(false),
+		objectExists(keys.peaksKey),
+	]);
+	if ((track.hasVideo && !hasProxy) || !hasPeaks) {
+		await requestEditorPrepare(track.id);
+	}
+	return {
+		url,
+		proxyUrl: hasProxy
+			? await presignGet(keys.proxyKey, {
+					expiresInSeconds: EDITOR_URL_TTL_SECONDS,
+				})
+			: null,
+	};
+}
+
+const toEditorTrack = async (track: TrackSource): Promise<EditorTrack> => {
+	const {
+		masterKey: _m,
+		fileSize: _f,
+		fps: _fps,
+		audioKey: _a,
+		audioOffsetMs: _ao,
+		...rest
+	} = track;
+	return { ...rest, ...(await trackMedia(track)) };
+};
+
+export async function getEditorProject(
+	sessionId: string,
+): Promise<EditorProject | null> {
+	const take = await loadTakeSources(sessionId);
+	if (!take) return null;
+	const [tracks, edit, maxQuality] = await Promise.all([
+		Promise.all(take.tracks.map(toEditorTrack)),
+		getOrCreateMainEdit(sessionId),
+		maxExportQuality(take),
+	]);
+	// Drop settings for tracks that no longer exist (a re-finalized output).
+	const ids = new Set(tracks.map((t) => t.id));
+	for (const id of Object.keys(edit.state.tracks)) {
+		if (!ids.has(id)) delete edit.state.tracks[id];
+	}
+	return {
+		sessionId: take.sessionId,
+		spaceId: take.spaceId,
+		title: take.title,
+		durationMs: take.durationMs,
+		fps: take.fps,
+		maxQuality,
+		tracks,
+		edit,
+	};
+}
+
+/** Proxy URLs only, for an open editor polling until prep finishes. */
+export async function getEditorMedia(
+	sessionId: string,
+): Promise<{ id: string; proxyUrl: string | null }[] | null> {
+	const take = await loadTakeSources(sessionId);
+	if (!take) return null;
+	return Promise.all(
+		take.tracks.map(async (track) => ({
+			id: track.id,
+			proxyUrl: (await trackMedia(track)).proxyUrl,
+		})),
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Waveform peaks
+// ---------------------------------------------------------------------------
+
+export interface Peaks {
+	peaksPerSecond: number;
+	/** 0-255 peak amplitude per bucket, base64. */
+	data: string;
+}
+
+/** A track's waveform, or null while the prep job is still building it. */
+export async function getTrackPeaks(
+	sessionId: string,
+	outputId: string,
+): Promise<Peaks | null | "NOT_FOUND"> {
+	const output = await prisma.finalOutput.findFirst({
+		where: {
+			id: outputId,
+			recordingSessionId: sessionId,
+			status: "READY",
+			masterKey: { not: null },
+		},
+		select: { masterKey: true, fileSize: true },
+	});
+	if (!output?.masterKey) return "NOT_FOUND";
+	const { peaksKey } = prepKeys({
+		masterKey: output.masterKey,
+		fileSize: output.fileSize,
+	});
+	if (await objectExists(peaksKey)) {
+		const buf = await getObjectBuffer(peaksKey);
+		return { peaksPerSecond: PEAKS_PER_SECOND, data: buf.toString("base64") };
+	}
+	await requestEditorPrepare(outputId);
+	return null;
+}
+
+// ---------------------------------------------------------------------------
+// Exports
+// ---------------------------------------------------------------------------
+
+/** Renders that may run at once per edit, so a double click doesn't double-bill. */
+const MAX_ACTIVE_EXPORTS = 2;
+
+export type CreateExportResult =
+	| { ok: true; exportId: string }
+	| {
+			ok: false;
+			reason: "QUALITY" | "EMPTY" | "BUSY" | "NOT_FOUND";
+			message: string;
+	  };
+
+export async function createExport(
+	sessionId: string,
+	options: { quality: number; normalizeAudio: boolean },
+): Promise<CreateExportResult> {
+	const take = await loadTakeSources(sessionId);
+	if (!take)
+		return { ok: false, reason: "NOT_FOUND", message: "Recording not found!" };
+	if (take.tracks.length === 0 || take.durationMs <= 0) {
+		return {
+			ok: false,
+			reason: "EMPTY",
+			message: "This recording has no finished tracks yet!",
+		};
+	}
+	const maxQuality = await maxExportQuality(take);
+	if (
+		!(EXPORT_QUALITIES as readonly number[]).includes(options.quality) ||
+		options.quality > maxQuality
+	) {
+		return {
+			ok: false,
+			reason: "QUALITY",
+			message: `Your plan exports up to ${maxQuality}p.`,
+		};
+	}
+
+	const edit = await getOrCreateMainEdit(sessionId);
+	const active = await prisma.editExport.count({
+		where: { editId: edit.id, status: { in: ["QUEUED", "RENDERING"] } },
+	});
+	if (active >= MAX_ACTIVE_EXPORTS) {
+		return {
+			ok: false,
+			reason: "BUSY",
+			message: "Wait for the current exports to finish first.",
+		};
+	}
+
+	const limits = await sessionOutputLimits({
+		spaceId: take.spaceId,
+		userId: null,
+		selfHosted: take.selfHosted,
+	});
+	const row = await prisma.editExport.create({
+		data: {
+			editId: edit.id,
+			quality: options.quality,
+			editVersion: edit.version,
+			// Freeze the edit: later changes don't alter a render in flight.
+			state: edit.state as object,
+			normalizeAudio: options.normalizeAudio,
+			watermark: limits.watermark,
+		},
+		select: { id: true },
+	});
+
+	if (isQueueConfigured()) {
+		try {
+			await enqueueExport(row.id);
+		} catch (error) {
+			// The maintenance sweep (or a retry) can pick a queued row up later.
+			console.error(`[Editor] export enqueue failed for ${row.id}:`, error);
+		}
+	} else {
+		// Local dev without Redis: render here.
+		const { renderExport } = await import("./editor-export-service.ts");
+		void renderExport(row.id).catch((error) =>
+			console.error(`[Editor] export ${row.id} failed:`, error),
+		);
+	}
+	return { ok: true, exportId: row.id };
+}
+
+export interface ExportSummary {
+	id: string;
+	quality: number;
+	status: string;
+	progress: number;
+	editVersion: number;
+	width: number | null;
+	height: number | null;
+	durationMs: number | null;
+	fileSize: string | null;
+	error: string | null;
+	createdAt: Date;
+	finishedAt: Date | null;
+	downloadUrl: string | null;
+}
+
+const safeName = (title: string) =>
+	title
+		.replace(/[^\p{L}\p{N} _-]+/gu, "")
+		.trim()
+		.replace(/\s+/g, "-")
+		.slice(0, 80) || "openside-edit";
+
+/** A render that hasn't moved in this long lost its worker (a crash, a
+ *  redeploy, or no export worker deployed at all). */
+const STALE_EXPORT_MS = 45 * 60 * 1000;
+
+export async function listExports(sessionId: string): Promise<ExportSummary[]> {
+	// Every finished chunk bumps updatedAt, so an old one means nobody's on it.
+	await prisma.editExport.updateMany({
+		where: {
+			edit: { recordingSessionId: sessionId },
+			status: { in: ["QUEUED", "RENDERING"] },
+			updatedAt: { lt: new Date(Date.now() - STALE_EXPORT_MS) },
+		},
+		data: {
+			status: "FAILED",
+			error: "The render stopped responding.",
+			finishedAt: new Date(),
+		},
+	});
+	const [rows, session] = await Promise.all([
+		prisma.editExport.findMany({
+			where: {
+				edit: { recordingSessionId: sessionId, kind: "main" },
+				status: { not: "CANCELED" },
+			},
+			orderBy: { createdAt: "desc" },
+			take: 20,
+		}),
+		prisma.recordingSession.findUnique({
+			where: { id: sessionId },
+			select: { title: true, space: { select: { title: true } } },
+		}),
+	]);
+	const title = safeName(session?.title || session?.space?.title || "");
+	return Promise.all(
+		rows.map(async (row) => ({
+			id: row.id,
+			quality: row.quality,
+			status: row.status,
+			progress: row.progress,
+			editVersion: row.editVersion,
+			width: row.width,
+			height: row.height,
+			durationMs: row.durationMs,
+			fileSize: row.fileSize?.toString() ?? null,
+			error: row.status === "FAILED" ? "The render failed." : null,
+			createdAt: row.createdAt,
+			finishedAt: row.finishedAt,
+			downloadUrl:
+				row.status === "READY" && row.outputKey
+					? await presignGet(row.outputKey, {
+							downloadName: `${title}-${row.quality}p.mp4`,
+						})
+					: null,
+		})),
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Access
+// ---------------------------------------------------------------------------
+
+type SessionAccess =
+	| { ok: true; spaceId: string }
+	| { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "NOT_SPACE" | "PLAN" };
+
+/** Only the space host edits a take, and only on Pro or self-host. */
+export async function checkEditorAccess(
+	sessionId: string,
+	userId: string,
+): Promise<SessionAccess> {
+	const session = await prisma.recordingSession.findUnique({
+		where: { id: sessionId },
+		select: {
+			source: true,
+			spaceId: true,
+			selfHosted: true,
+			space: { select: { hostId: true } },
+		},
+	});
+	if (!session) return { ok: false, reason: "NOT_FOUND" };
+	if (session.source !== "SPACE" || !session.spaceId) {
+		return { ok: false, reason: "NOT_SPACE" };
+	}
+	if (session.space?.hostId !== userId) {
+		return { ok: false, reason: "FORBIDDEN" };
+	}
+	if (
+		!(await sessionEditorAllowed({
+			spaceId: session.spaceId,
+			selfHosted: session.selfHosted,
+		}))
+	) {
+		return { ok: false, reason: "PLAN" };
+	}
+	return { ok: true, spaceId: session.spaceId };
+}
+
+/**
+ * Stop a render that's queued or running, or remove a finished one (and its
+ * file). Returns what happened, or null when the export isn't this take's.
+ */
+export async function cancelOrDeleteExport(
+	sessionId: string,
+	exportId: string,
+): Promise<"canceled" | "deleted" | null> {
+	const row = await prisma.editExport.findFirst({
+		where: { id: exportId, edit: { recordingSessionId: sessionId } },
+		select: { status: true, outputKey: true },
+	});
+	if (!row) return null;
+	if (row.status === "QUEUED" || row.status === "RENDERING") {
+		await prisma.editExport.update({
+			where: { id: exportId },
+			data: { status: "CANCELED", finishedAt: new Date() },
+		});
+		await removeQueuedExport(exportId).catch((error) =>
+			console.error(
+				`[Editor] could not drop queued export ${exportId}:`,
+				error,
+			),
+		);
+		return "canceled";
+	}
+	if (row.outputKey) await deleteObjects([row.outputKey]);
+	await prisma.editExport.delete({ where: { id: exportId } });
+	return "deleted";
+}

@@ -36,6 +36,8 @@ interface Entitlements {
   /** Largest uploadable video in bytes (Pro 2 GB, self-host 5 GB, 0 = none). */
   maxUploadBytes: number;
   retentionHours: number | null;
+  /** The browser editor + exports (Pro and self-host). */
+  editor: boolean;
 }
 
 export const useUsage = (enabled = true) =>
@@ -104,6 +106,8 @@ interface SelfHostConfigView {
   r2AccountId: string;
   r2AccessKeyId: string; // masked
   r2Bucket: string;
+  /** Masked Groq key for editor transcripts; null when none is saved. */
+  groqApiKey: string | null;
   lastValidatedAt: string | null;
 }
 
@@ -171,5 +175,22 @@ export const useDeleteSelfHostConfig = () => {
       await api.delete("/settings/selfhost");
     },
     onSuccess: () => invalidatePlanQueries(queryClient),
+  });
+};
+
+/** Save (validated) or remove the Groq key used for editor transcripts
+ *  (Whisper) of recordings made on the user's own servers. */
+export const useSetGroqKey = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (apiKey: string | null) => {
+      if (apiKey === null) {
+        await api.delete("/settings/selfhost/groq");
+        return;
+      }
+      await api.put("/settings/selfhost/groq", { apiKey });
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["selfhost-config"] }),
   });
 };

@@ -1,0 +1,192 @@
+import { useQuery } from "@tanstack/react-query";
+import api from "@/lib/axiosInstance";
+import type { EditState, EditorProject, TrackPeaks } from "./editorTypes";
+
+interface ApiResponse<T> {
+  success: boolean;
+  data: T;
+  message: string;
+}
+
+export const useEditorProject = (sessionId: string | undefined) =>
+  useQuery({
+    queryKey: ["editor-project", sessionId],
+    queryFn: async () => {
+      const { data } = await api.get<ApiResponse<EditorProject>>(
+        `/editor/${sessionId}`,
+      );
+      return data.data;
+    },
+    enabled: !!sessionId,
+    // Presigned media URLs expire; never refetch underneath a playing editor.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
+const decodePeaks = (base64: string): Uint8Array => {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+};
+
+/** A track's waveform. The server builds it on first ask, so poll until then. */
+export const useTrackPeaks = (sessionId: string, outputId: string) =>
+  useQuery({
+    queryKey: ["editor-peaks", sessionId, outputId],
+    queryFn: async (): Promise<TrackPeaks | null> => {
+      const { data, status } = await api.get<
+        ApiResponse<{ peaksPerSecond: number; data: string } | null>
+      >(`/editor/${sessionId}/peaks/${outputId}`, {
+        validateStatus: (s) => s === 200 || s === 202,
+      });
+      if (status === 202 || !data.data) return null;
+      return {
+        peaksPerSecond: data.data.peaksPerSecond,
+        data: decodePeaks(data.data.data),
+      };
+    },
+    refetchInterval: (query) =>
+      query.state.data === null && !query.state.error ? 3000 : false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
+export type SaveResult = { ok: true; version: number } | { ok: false };
+
+/** Save the edit; `ok: false` means another tab saved a newer version first. */
+export async function saveEdit(
+  sessionId: string,
+  body: { editId: string; version: number; state: EditState },
+): Promise<SaveResult> {
+  const { data, status } = await api.put<ApiResponse<{ version: number }>>(
+    `/editor/${sessionId}/edit`,
+    body,
+    { validateStatus: (s) => s === 200 || s === 409 },
+  );
+  if (status === 409) return { ok: false };
+  return { ok: true, version: data.data.version };
+}
+
+/** Preview proxies, polled until every video track has one. */
+export const useEditorMedia = (sessionId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ["editor-media", sessionId],
+    queryFn: async () => {
+      const { data } = await api.get<
+        ApiResponse<{ id: string; proxyUrl: string | null }[]>
+      >(`/editor/${sessionId}/media`);
+      return data.data;
+    },
+    enabled,
+    refetchInterval: 5000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
+export type ExportStatus =
+  | "QUEUED"
+  | "RENDERING"
+  | "READY"
+  | "FAILED"
+  | "CANCELED";
+
+export interface EditorExport {
+  id: string;
+  quality: number;
+  status: ExportStatus;
+  progress: number;
+  editVersion: number;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  fileSize: string | null;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  downloadUrl: string | null;
+}
+
+export const isActiveExport = (e: EditorExport) =>
+  e.status === "QUEUED" || e.status === "RENDERING";
+
+/** Exports of the take's edit; polls while one is rendering. */
+export const useExports = (sessionId: string) =>
+  useQuery({
+    queryKey: ["editor-exports", sessionId],
+    queryFn: async () => {
+      const { data } = await api.get<ApiResponse<EditorExport[]>>(
+        `/editor/${sessionId}/exports`,
+      );
+      return data.data;
+    },
+    refetchInterval: (query) =>
+      query.state.data?.some(isActiveExport) ? 3000 : false,
+    refetchOnWindowFocus: false,
+  });
+
+export async function startExport(
+  sessionId: string,
+  body: { quality: number; normalizeAudio: boolean },
+): Promise<{ exportId: string }> {
+  const { data } = await api.post<ApiResponse<{ exportId: string }>>(
+    `/editor/${sessionId}/exports`,
+    body,
+  );
+  return data.data;
+}
+
+/** Cancel a queued/running export, or remove a finished one and its file. */
+export async function removeExport(sessionId: string, exportId: string) {
+  await api.delete(`/editor/${sessionId}/exports/${exportId}`);
+}
+
+// ---------------------------------------------------------------------------
+// Transcript
+// ---------------------------------------------------------------------------
+
+export type TranscriptStatus =
+  | "NONE"
+  | "QUEUED"
+  | "PROCESSING"
+  | "READY"
+  | "FAILED";
+
+/** [startMs, endMs, text, filler (0|1)] in the track file's own time. */
+export type ApiWord = [number, number, string, number];
+
+export interface TranscriptResponse {
+  /** Whether a transcription key is available for this recording. */
+  configured: boolean;
+  tracks: {
+    trackId: string;
+    status: TranscriptStatus;
+    error: string | null;
+    language: string | null;
+    words: ApiWord[] | null;
+  }[];
+}
+
+export const isTranscribing = (t: TranscriptResponse | undefined) =>
+  !!t?.tracks.some((x) => x.status === "QUEUED" || x.status === "PROCESSING");
+
+export const useTranscript = (sessionId: string) =>
+  useQuery({
+    queryKey: ["editor-transcript", sessionId],
+    queryFn: async () => {
+      const { data } = await api.get<ApiResponse<TranscriptResponse>>(
+        `/editor/${sessionId}/transcript`,
+      );
+      return data.data;
+    },
+    refetchInterval: (query) =>
+      isTranscribing(query.state.data) ? 3000 : false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+
+export async function startTranscript(sessionId: string) {
+  await api.post(`/editor/${sessionId}/transcript`);
+}

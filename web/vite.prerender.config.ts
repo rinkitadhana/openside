@@ -10,6 +10,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // Editor document model + layout math, shared with the export renderer
+      // in core (it compiles there unchanged).
+      "@editor-shared": path.resolve(__dirname, "../core/src/editor-shared"),
     },
   },
   build: {

@@ -8,6 +8,7 @@ import { startMaintenance } from "./lib/maintenance.ts";
 import { apiLimiter, getTrustProxyHops } from "./lib/rate-limit.ts";
 import authRouter from "./routes/auth-route.ts";
 import billingRouter from "./routes/billing-route.ts";
+import editorRouter from "./routes/editor-route.ts";
 import finalOutputRouter from "./routes/final-output-route.ts";
 import livekitRouter from "./routes/livekit-route.ts";
 import participantRouter from "./routes/participant-route.ts";
@@ -49,6 +50,10 @@ app.use("/api/livekit", livekitRouter);
 app.use("/api/billing", billingRouter);
 
 //middlewares
+// Editor saves carry a whole cut list (Remove pauses on a long show can make
+// thousands of cuts), so they get a bigger body limit than everything else.
+// The global parser below skips a body that's already been parsed.
+app.use("/api/editor", express.json({ limit: "2mb" }));
 app.use(express.json());
 
 // Broad per-IP rate-limit backstop for the JSON API. Mounted here so the
@@ -64,6 +69,7 @@ app.use("/api/recording", recordingRouter);
 app.use("/api/space", spaceRouter);
 app.use("/api/participant", participantRouter);
 app.use("/api/output", finalOutputRouter);
+app.use("/api/editor", editorRouter);
 app.use("/api/usage", usageRouter);
 app.use("/api/search", searchRouter);
 app.use("/api/settings", settingsRouter);

@@ -172,7 +172,7 @@ export async function presignPut(
  */
 export async function presignGet(
 	key: string,
-	opts?: { downloadName?: string },
+	opts?: { downloadName?: string; expiresInSeconds?: number },
 ): Promise<string> {
 	const r2 = await resolveR2ForRead(key);
 	const command = new GetObjectCommand({
@@ -184,7 +184,7 @@ export async function presignGet(
 	});
 
 	return getSignedUrl(r2.client, command, {
-		expiresIn: GET_URL_TTL_SECONDS,
+		expiresIn: opts?.expiresInSeconds ?? GET_URL_TTL_SECONDS,
 	});
 }
 
@@ -239,6 +239,24 @@ export async function downloadObjectToFile(
 		new GetObjectCommand({ Bucket: r2.bucket, Key: key }),
 	);
 	await pipeline(res.Body as Readable, createWriteStream(filePath));
+}
+
+/** Upload a small in-memory object (JSON, a waveform) to R2. */
+export async function putBufferObject(
+	key: string,
+	body: Buffer,
+	contentType: string,
+): Promise<void> {
+	const r2 = await resolveR2ForKey(key);
+	await r2.client.send(
+		new PutObjectCommand({
+			Bucket: r2.bucket,
+			Key: key,
+			Body: body,
+			ContentType: contentType,
+			ContentLength: body.length,
+		}),
+	);
 }
 
 /** Upload a local file stream to R2 without loading the whole file in memory. */
