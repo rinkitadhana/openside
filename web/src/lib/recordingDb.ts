@@ -139,6 +139,18 @@ function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+function waitForCommit(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => {
+      reject(
+        transaction.error ??
+          new DOMException("Recording buffer write was aborted", "AbortError"),
+      );
+    };
+  });
+}
+
 export function buildChunkId(
   participantRecordingId: string,
   sequenceNumber: number,
@@ -148,12 +160,16 @@ export function buildChunkId(
 
 export async function putChunk(chunk: BufferedChunk): Promise<void> {
   const db = await openDb();
-  await promisifyRequest(tx(db, "readwrite").put(chunk));
+  const store = tx(db, "readwrite");
+  store.put(chunk);
+  await waitForCommit(store.transaction);
 }
 
 export async function deleteChunk(id: string): Promise<void> {
   const db = await openDb();
-  await promisifyRequest(tx(db, "readwrite").delete(id));
+  const store = tx(db, "readwrite");
+  store.delete(id);
+  await waitForCommit(store.transaction);
 }
 
 /** Whether a chunk is still buffered (another tab may have uploaded it). */
@@ -216,8 +232,7 @@ export async function purgeStaleChunks(maxAgeMs: number): Promise<number> {
   if (stale.length === 0) return 0;
 
   const store = tx(db, "readwrite");
-  await Promise.all(
-    stale.map((chunk) => promisifyRequest(store.delete(chunk.id))),
-  );
+  for (const chunk of stale) store.delete(chunk.id);
+  await waitForCommit(store.transaction);
   return stale.length;
 }
