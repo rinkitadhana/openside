@@ -506,7 +506,17 @@ export async function enqueueTranscribe(
 	try {
 		const queue = getTranscribeQueue();
 		const jobId = safeJobId("transcribe", transcriptId);
-		await clearFinishedJob(queue, jobId);
+		const existing = await queue.getJob(jobId);
+		const state = await existing?.getState();
+		if (existing && (state === "failed" || state === "completed")) {
+			// BullMQ checks the state atomically. Another producer may have
+			// already retried the job while this producer was checking it.
+			await existing
+				.retry(state, { resetAttemptsMade: true, resetAttemptsStarted: true })
+				.catch(async (error) => {
+					if ((await existing.getState()) === state) throw error;
+				});
+		}
 		await queue.add(
 			"transcribe",
 			{ transcriptId },
