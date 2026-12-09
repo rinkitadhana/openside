@@ -30,19 +30,13 @@ import {
 	invalidateSpaceInfraCache,
 	isSelfHostActive,
 } from "./infra-service.ts";
+import { planRecordingCleanup } from "./recording-cleanup-service.ts";
 import {
 	maybeFinalizeScreenSession,
 	recoverScreenFinalize,
 	reopenScreenSession,
 } from "./screen-finalization-service.ts";
-import {
-	type PrefixTarget,
-	addStoredKey,
-	deleteObjects,
-	deletePrefixTargets,
-	resolvePrefixTarget,
-	sessionStoragePrefix,
-} from "./storage-service.ts";
+import { addStoredKey, sessionStoragePrefix } from "./storage-service.ts";
 import {
 	assertCanRecord,
 	meterSessionById,
@@ -148,8 +142,12 @@ function observedExpectedSegments(
 	return Math.max(...segments.map((segment) => segment.sequenceNumber)) + 1;
 }
 
-async function deleteSessionRows(sessionId: string) {
+async function deleteSessionRows(
+	sessionId: string,
+	cleanup: Awaited<ReturnType<typeof planRecordingCleanup>>,
+) {
 	await prisma.$transaction([
+		prisma.recordingStorageCleanup.createMany({ data: cleanup }),
 		prisma.finalOutput.deleteMany({ where: { recordingSessionId: sessionId } }),
 		prisma.recordingSegment.deleteMany({
 			where: { participantRecording: { recordingSessionId: sessionId } },
@@ -164,52 +162,8 @@ async function deleteSessionRows(sessionId: string) {
 	]);
 }
 
-/** Where a session's objects live - resolved before its rows are deleted (a
- *  self-host session's bucket is looked up from them). */
-async function sessionPrefixTarget(session: {
-	id: string;
-	source: string;
-	spaceId: string | null;
-	userId: string | null;
-}): Promise<PrefixTarget | null> {
-	const prefix = sessionStoragePrefix(session);
-	if (!prefix) return null;
-	return resolvePrefixTarget(prefix).catch((error) => {
-		console.error(
-			`[RecordingCleanup] can't resolve storage for ${session.id}:`,
-			error,
-		);
-		return null;
-	});
-}
-
 /**
- * Delete what a session stored: the keys the database knows about, then
- * everything else under the session's prefix - a chunk that was uploaded but
- * never registered, a download format cached next to a master.
- */
-async function deleteSessionStorage(
-	sessionId: string,
-	keys: Set<string>,
-	target: PrefixTarget | null,
-): Promise<void> {
-	await deleteObjects([...keys]).catch((error) => {
-		console.error(
-			`[RecordingCleanup] failed to delete R2 objects for ${sessionId}:`,
-			error,
-		);
-	});
-	if (!target) return;
-	await deletePrefixTargets([target]).catch((error) => {
-		console.error(
-			`[RecordingCleanup] prefix sweep failed for ${sessionId} (known keys are gone):`,
-			error,
-		);
-	});
-}
-
-/**
- * Delete a recording session, its DB rows, and every stored object it owns -
+ * Delete a recording session and schedule removal of every stored object it owns -
  * segments, merged files, thumbnails, final outputs, screen outputs. No
  * ownership check: callers (user-facing deletes do their own, retention sweep
  * is system-initiated) are responsible for authorization.
@@ -259,9 +213,9 @@ export async function purgeRecordingSessionCascade(
 		addKey(keys, output.thumbnailKey);
 	}
 
-	const target = await sessionPrefixTarget(session);
-	await deleteSessionRows(sessionId);
-	await deleteSessionStorage(sessionId, keys, target);
+	const prefix = sessionStoragePrefix(session);
+	const cleanup = await planRecordingCleanup(prefix ? [prefix] : [], keys);
+	await deleteSessionRows(sessionId, cleanup);
 }
 
 export async function isHostOrCoHost(
@@ -1792,20 +1746,6 @@ export async function deleteSpaceRecordingSession(
 			spaceId: true,
 			userId: true,
 			space: { select: { hostId: true } },
-			participantRecordings: {
-				select: {
-					mergedFileKey: true,
-					thumbnailKey: true,
-					segments: { select: { assetKey: true } },
-				},
-			},
-			finalOutputs: {
-				select: {
-					masterKey: true,
-					audioWavKey: true,
-					thumbnailKey: true,
-				},
-			},
 		},
 	});
 
@@ -1817,23 +1757,7 @@ export async function deleteSpaceRecordingSession(
 		throw new Error("FORBIDDEN");
 	}
 
-	const keys = new Set<string>();
-	for (const recording of session.participantRecordings) {
-		addKey(keys, recording.mergedFileKey);
-		addStoredKey(keys, recording.thumbnailKey);
-		for (const segment of recording.segments) {
-			addStoredKey(keys, segment.assetKey);
-		}
-	}
-	for (const output of session.finalOutputs) {
-		addKey(keys, output.masterKey);
-		addKey(keys, output.audioWavKey);
-		addKey(keys, output.thumbnailKey);
-	}
-
-	const target = await sessionPrefixTarget(session);
-	await deleteSessionRows(sessionId);
-	await deleteSessionStorage(sessionId, keys, target);
+	await purgeRecordingSessionCascade(sessionId);
 
 	return { deleted: true };
 }
@@ -2837,20 +2761,6 @@ export async function deleteScreenRecordingSession(
 			source: true,
 			spaceId: true,
 			userId: true,
-			outputs: true,
-			participantRecordings: {
-				select: {
-					mergedFileKey: true,
-					segments: { select: { assetKey: true } },
-				},
-			},
-			finalOutputs: {
-				select: {
-					masterKey: true,
-					audioWavKey: true,
-					thumbnailKey: true,
-				},
-			},
 		},
 	});
 
@@ -2862,23 +2772,7 @@ export async function deleteScreenRecordingSession(
 		throw new Error("SESSION_NOT_FOUND");
 	}
 
-	const keys = new Set<string>();
-	addScreenOutputKeys(keys, session.outputs);
-	for (const recording of session.participantRecordings) {
-		addKey(keys, recording.mergedFileKey);
-		for (const segment of recording.segments) {
-			addStoredKey(keys, segment.assetKey);
-		}
-	}
-	for (const output of session.finalOutputs) {
-		addKey(keys, output.masterKey);
-		addKey(keys, output.audioWavKey);
-		addKey(keys, output.thumbnailKey);
-	}
-
-	const target = await sessionPrefixTarget(session);
-	await deleteSessionRows(sessionId);
-	await deleteSessionStorage(sessionId, keys, target);
+	await purgeRecordingSessionCascade(sessionId);
 
 	return { deleted: true };
 }

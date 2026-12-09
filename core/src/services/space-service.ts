@@ -7,14 +7,9 @@ import {
 	getLiveKitIdentity,
 	getLiveKitRoomName,
 } from "./livekit-service.ts";
+import { planRecordingCleanup } from "./recording-cleanup-service.ts";
 import { stopActiveSpaceRecordingSessions } from "./recording-service.ts";
-import {
-	type PrefixTarget,
-	addStoredKey,
-	deleteObjects,
-	deletePrefixTargets,
-	resolvePrefixTarget,
-} from "./storage-service.ts";
+import { addStoredKey } from "./storage-service.ts";
 
 interface CreateSpaceData {
 	title: string;
@@ -516,20 +511,18 @@ export async function deleteSpace(
 			addStoredKey(keys, output.thumbnailKey);
 		}
 	}
-	// Resolved before the rows go: a self-host session's bucket is looked up
-	// from them.
-	const targets: PrefixTarget[] = [];
-	for (const prefix of [
-		`spaces/${spaceId}/`,
-		...space.recordingSessions.map(
-			(session) => `spaces/${spaceId}/sessions/${session.id}/`,
-		),
-	]) {
-		const target = await resolvePrefixTarget(prefix).catch(() => null);
-		if (target) targets.push(target);
-	}
+	const cleanup = await planRecordingCleanup(
+		[
+			`spaces/${spaceId}/`,
+			...space.recordingSessions.map(
+				(session) => `spaces/${spaceId}/sessions/${session.id}/`,
+			),
+		],
+		keys,
+	);
 
 	await prisma.$transaction([
+		prisma.recordingStorageCleanup.createMany({ data: cleanup }),
 		prisma.finalOutput.deleteMany({ where: { spaceId } }),
 		prisma.recordingSegment.deleteMany({ where: { spaceId } }),
 		prisma.participantRecording.deleteMany({
@@ -543,18 +536,6 @@ export async function deleteSpace(
 	if (space.livekitRoomName) {
 		await deleteLiveKitRoom(space.livekitRoomName).catch(() => {});
 	}
-	await deleteObjects([...keys]).catch((error) => {
-		console.error(
-			`[SpaceCleanup] failed to delete R2 objects for ${spaceId}:`,
-			error,
-		);
-	});
-	await deletePrefixTargets(targets).catch((error) => {
-		console.error(
-			`[SpaceCleanup] prefix sweep failed for ${spaceId} (known keys are gone):`,
-			error,
-		);
-	});
 
 	return { deleted: true };
 }

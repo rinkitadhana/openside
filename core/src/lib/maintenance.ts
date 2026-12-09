@@ -14,6 +14,7 @@ import {
 	reconcileLiveKitState,
 	reconcilePendingEgress,
 } from "../services/livekit-webhook-service.ts";
+import { retryRecordingCleanup } from "../services/recording-cleanup-service.ts";
 import { reconcileStaleRecordingSessions } from "../services/recording-service.ts";
 import { sweepExpiredRecordings } from "../services/retention-service.ts";
 import { sweepActiveRecordingUsage } from "../services/usage-service.ts";
@@ -27,6 +28,13 @@ interface MaintenanceTask {
 }
 
 const maintenanceTasks: MaintenanceTask[] = [
+	{
+		name: "Recording storage cleanup",
+		intervalMs: 30_000,
+		run: retryRecordingCleanup,
+		nextRunAt: 0,
+		running: false,
+	},
 	{
 		name: "Recording recovery sweep",
 		intervalMs: Number(process.env.RECORDING_RECOVERY_INTERVAL_MS) || 60 * 1000,

@@ -21,7 +21,7 @@
 
 import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { prisma } from "../db/index.ts";
-import { decryptSecret } from "../lib/crypto.ts";
+import { decryptSecret, encryptSecret } from "../lib/crypto.ts";
 import { R2_BUCKET, getR2Client } from "../lib/r2-client.ts";
 
 export interface LiveKitInfra {
@@ -202,7 +202,12 @@ async function requireCredentialsForStamp(
 	return creds;
 }
 
-function buildS3Client(creds: SelfHostCredentials): S3Client {
+type R2Credentials = Pick<
+	SelfHostCredentials,
+	"r2AccountId" | "r2AccessKeyId" | "r2SecretAccessKey" | "r2Bucket"
+>;
+
+function buildS3Client(creds: R2Credentials): S3Client {
 	const cacheKey = `${creds.r2AccountId}:${creds.r2AccessKeyId}:${creds.r2Bucket}`;
 	const existing = s3ClientCache.get(cacheKey);
 	if (existing) return existing;
@@ -401,6 +406,58 @@ export async function resolveR2CandidatesForKey(
 		? getEnvR2Infra()
 		: r2FromCredentials(stored.credentials);
 	return [current, other];
+}
+
+export type CleanupDestination = {
+	accountId: string;
+	bucket: string;
+	accessKey: string | null;
+	secretKey: string | null;
+};
+
+function cleanupDestination(creds: R2Credentials | null): CleanupDestination {
+	if (!creds) {
+		const accountId = process.env.R2_ACCOUNT_ID;
+		if (!accountId || !R2_BUCKET) throw new Error("R2_NOT_CONFIGURED");
+		return { accountId, bucket: R2_BUCKET, accessKey: null, secretKey: null };
+	}
+	return {
+		accountId: creds.r2AccountId,
+		bucket: creds.r2Bucket,
+		accessKey: encryptSecret(creds.r2AccessKeyId),
+		secretKey: encryptSecret(creds.r2SecretAccessKey),
+	};
+}
+
+/** Capture the destination before the rows that identify its storage are deleted. */
+export async function snapshotCleanupDestinations(
+	key: string,
+): Promise<CleanupDestination[]> {
+	const stamp = await getKeyStamp(key);
+	if (stamp.selfHosted !== null || !stamp.ownerId) {
+		return [cleanupDestination(await requireCredentialsForStamp(stamp))];
+	}
+	const stored = await getStoredSelfHost(stamp.ownerId);
+	return stored
+		? [cleanupDestination(null), cleanupDestination(stored.credentials)]
+		: [cleanupDestination(null)];
+}
+
+export function restoreCleanupDestination(target: CleanupDestination): R2Infra {
+	const { accountId, bucket, accessKey, secretKey } = target;
+	if (accessKey && secretKey) {
+		const client = buildS3Client({
+			r2AccountId: accountId,
+			r2Bucket: bucket,
+			r2AccessKeyId: decryptSecret(accessKey),
+			r2SecretAccessKey: decryptSecret(secretKey),
+		});
+		return { client, bucket, selfHost: true };
+	}
+	if (accessKey || secretKey || accountId !== process.env.R2_ACCOUNT_ID) {
+		throw new Error("CLEANUP_DESTINATION_UNAVAILABLE");
+	}
+	return { client: getR2Client(), bucket, selfHost: false };
 }
 
 /**
