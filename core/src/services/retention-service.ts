@@ -20,73 +20,94 @@ import { purgeRecordingSessionCascade } from "./recording-service.ts";
 import { resolveSessionOwner } from "./usage-service.ts";
 
 const SWEEP_BATCH_SIZE = 50;
+const MAX_DELETIONS_PER_SWEEP = 50;
 
 export async function sweepExpiredRecordings(): Promise<void> {
+	const now = Date.now();
 	// The shortest window (DEMO 48h) bounds the candidate set; each candidate's
 	// actual window comes from its owner's entitlements.
-	const oldestPossible = new Date(
-		Date.now() - DEMO_RETENTION_HOURS * 60 * 60 * 1000,
-	);
-
-	const candidates = await prisma.recordingSession.findMany({
-		where: {
-			status: { not: "ACTIVE" },
-			// Self-hosted sessions are kept forever - skip them here so they can't
-			// fill every batch and starve the ones that do expire.
-			AND: [
-				{
-					OR: [
-						{ stoppedAt: { lt: oldestPossible } },
-						{ stoppedAt: null, startedAt: { lt: oldestPossible } },
-					],
-				},
-				{ OR: [{ selfHosted: false }, { selfHosted: null }] },
-			],
-		},
-		select: {
-			id: true,
-			spaceId: true,
-			userId: true,
-			startedAt: true,
-			stoppedAt: true,
-			selfHosted: true,
-		},
-		orderBy: { startedAt: "asc" },
-		take: SWEEP_BATCH_SIZE,
-	});
-
-	if (candidates.length === 0) return;
+	const oldestPossible = new Date(now - DEMO_RETENTION_HOURS * 60 * 60 * 1000);
 
 	// Entitlements are per owner + infra - look each pair up once per sweep.
 	const retentionByOwner = new Map<string, number | null>();
 
-	for (const session of candidates) {
-		try {
-			const ownerUserId = await resolveSessionOwner(session);
-			if (!ownerUserId) continue;
+	let after: { startedAt: Date; id: string } | undefined;
+	let deleted = 0;
 
-			const cacheKey = `${ownerUserId}:${session.selfHosted}`;
-			if (!retentionByOwner.has(cacheKey)) {
-				const entitlements = await getEntitlements(
-					ownerUserId,
-					session.selfHosted,
+	// Advance past skipped and failed rows too. A page of unexpired recordings
+	// must not hold up expired recordings on later pages.
+	for (;;) {
+		const candidates = await prisma.recordingSession.findMany({
+			where: {
+				status: { not: "ACTIVE" },
+				// Self-hosted sessions are kept forever - skip them here so they can't
+				// fill every batch and starve the ones that do expire.
+				AND: [
+					...(after
+						? [
+								{
+									OR: [
+										{ startedAt: { gt: after.startedAt } },
+										{ startedAt: after.startedAt, id: { gt: after.id } },
+									],
+								},
+							]
+						: []),
+					{
+						OR: [
+							{ stoppedAt: { lt: oldestPossible } },
+							{ stoppedAt: null, startedAt: { lt: oldestPossible } },
+						],
+					},
+					{ OR: [{ selfHosted: false }, { selfHosted: null }] },
+				],
+			},
+			select: {
+				id: true,
+				spaceId: true,
+				userId: true,
+				startedAt: true,
+				stoppedAt: true,
+				selfHosted: true,
+			},
+			orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+			take: SWEEP_BATCH_SIZE,
+		});
+		const last = candidates.at(-1);
+		if (!last) return;
+		after = last;
+
+		for (const session of candidates) {
+			try {
+				const ownerUserId = await resolveSessionOwner(session);
+				if (!ownerUserId) continue;
+
+				const cacheKey = `${ownerUserId}:${session.selfHosted}`;
+				if (!retentionByOwner.has(cacheKey)) {
+					const entitlements = await getEntitlements(
+						ownerUserId,
+						session.selfHosted,
+					);
+					retentionByOwner.set(cacheKey, entitlements.retentionHours);
+				}
+
+				const retentionHours = retentionByOwner.get(cacheKey) ?? null;
+				if (retentionHours === null) continue; // self-host: keep forever
+
+				const endedAt = session.stoppedAt ?? session.startedAt;
+				const expiresAt = endedAt.getTime() + retentionHours * 60 * 60 * 1000;
+				if (expiresAt > now) continue;
+
+				await purgeRecordingSessionCascade(session.id);
+				console.log(
+					`[Retention] deleted session ${session.id} (owner ${ownerUserId}, ${retentionHours}h window)`,
 				);
-				retentionByOwner.set(cacheKey, entitlements.retentionHours);
+				deleted += 1;
+				if (deleted === MAX_DELETIONS_PER_SWEEP) return;
+			} catch (error) {
+				console.error(`[Retention] failed to process ${session.id}:`, error);
 			}
-
-			const retentionHours = retentionByOwner.get(cacheKey) ?? null;
-			if (retentionHours === null) continue; // self-host: keep forever
-
-			const endedAt = session.stoppedAt ?? session.startedAt;
-			const expiresAt = endedAt.getTime() + retentionHours * 60 * 60 * 1000;
-			if (expiresAt > Date.now()) continue;
-
-			await purgeRecordingSessionCascade(session.id);
-			console.log(
-				`[Retention] deleted session ${session.id} (owner ${ownerUserId}, ${retentionHours}h window)`,
-			);
-		} catch (error) {
-			console.error(`[Retention] failed to process ${session.id}:`, error);
 		}
+		if (candidates.length < SWEEP_BATCH_SIZE) return;
 	}
 }
