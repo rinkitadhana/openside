@@ -7,6 +7,20 @@ datasource db {
   provider = "postgresql"
 }
 
+model RecordingStorageCleanup {
+  id                    String   @id @default(cuid())
+  accountId             String
+  bucket                String
+  accessKey             String?
+  secretKey             String?
+  prefixes              String[]
+  keys                  String[]
+  verifyAfter           DateTime
+  nextAttemptAt         DateTime @default(now())
+
+  @@index([nextAttemptAt])
+}
+
 model User {
   id         String   @id @default(cuid())
   clerkId    String   @unique
