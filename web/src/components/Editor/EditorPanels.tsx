@@ -9,7 +9,9 @@ import {
   FiMic,
   FiMicOff,
   FiMonitor,
+  FiCopy,
   FiFileText,
+  FiPlay,
   FiScissors,
   FiType,
   FiTrash2,
@@ -19,7 +21,7 @@ import {
   FiZap,
 } from "react-icons/fi";
 import { useStore } from "zustand";
-import { suggestHighlights } from "@editor-shared/highlights";
+import { buildTranscriptInsights } from "@editor-shared/transcriptInsights";
 import Switch from "@/components/shared/ui/switch";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
@@ -789,7 +791,7 @@ const AiPanel = ({
           />
         </label>
       </Section>
-      <Highlights
+      <TranscriptInsights
         transcript={transcript}
         onCreateClip={onCreateClip}
         onSeek={onSeek}
@@ -798,7 +800,7 @@ const AiPanel = ({
   );
 };
 
-function Highlights({
+function TranscriptInsights({
   transcript,
   onCreateClip,
   onSeek,
@@ -813,58 +815,132 @@ function Highlights({
   const words = useTranscriptWords((state) => state.words);
   const cuts = useEditStore((state) => state.cuts);
   const durationMs = useEditStore((state) => state.durationMs);
+  const settings = useEditStore((state) => state.tracks);
   const [creating, setCreating] = useState(false);
-  const highlights = useMemo(
-    () => suggestHighlights(words, cuts, durationMs),
-    [words, cuts, durationMs],
+  const { chapters, highlights, showNotes } = useMemo(
+    () =>
+      buildTranscriptInsights(
+        words.filter(
+          (word) =>
+            !settings[word.trackId]?.muted &&
+            (settings[word.trackId]?.volume ?? 1) > 0,
+        ),
+        cuts,
+        durationMs,
+      ),
+    [words, cuts, durationMs, settings],
   );
-  return (
-    <Section
-      title="Suggested highlights"
-      hint="Find short passages in the transcript and save them as separate clips."
-    >
-      {transcript.status !== "ready" ? (
+  const copyShowNotes = async () => {
+    try {
+      await navigator.clipboard.writeText(showNotes);
+      toast.success("Show notes copied.");
+    } catch {
+      toast.error("Could not copy the show notes. You can select them below.");
+    }
+  };
+
+  if (transcript.status !== "ready") {
+    return (
+      <Section title="Chapters, show notes, and highlights">
         <NeedsTranscript transcript={transcript} />
-      ) : highlights.length === 0 ? (
+      </Section>
+    );
+  }
+
+  if (chapters.length === 0) {
+    return (
+      <Section title="Chapters, show notes, and highlights">
         <p className="text-xs text-fg-subtle">
-          No complete passages found in this edit.
+          No spoken passages remain in this edit.
         </p>
-      ) : (
-        highlights.map((highlight) => (
-          <div
-            key={highlight.startMs}
-            className="space-y-2 rounded-md border border-border p-2"
-          >
-            <button
-              type="button"
-              onClick={() => onSeek(highlight.startMs)}
-              className="block text-left text-xs leading-relaxed hover:underline"
+      </Section>
+    );
+  }
+
+  return (
+    <>
+      <Section title="Chapters" hint="Timestamps reflect the edited video.">
+        <ul className="divide-y divide-border">
+          {chapters.map((chapter) => (
+            <li key={chapter.startMs}>
+              <button
+                type="button"
+                onClick={() => onSeek(chapter.startMs)}
+                className="flex w-full cursor-pointer items-start gap-2 rounded px-1 py-2 text-left text-xs leading-relaxed hover:bg-muted"
+              >
+                <span className="shrink-0 font-mono tabular-nums text-fg-subtle">
+                  {formatTime(chapter.outputMs, false)}
+                </span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {chapter.title}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Section title="Show notes">
+        <p className="max-h-48 select-text overflow-auto whitespace-pre-line rounded-md border border-border px-2.5 py-2 text-xs leading-relaxed text-fg-muted [overflow-wrap:anywhere]">
+          {showNotes}
+        </p>
+        <button type="button" onClick={copyShowNotes} className={quietBtn}>
+          <FiCopy className="size-3.5" aria-hidden="true" /> Copy show notes
+        </button>
+      </Section>
+      <Section
+        title="Suggested highlights"
+        hint="Jump to a passage or turn it into a separate clip."
+      >
+        {highlights.length === 0 ? (
+          <p className="text-xs text-fg-subtle">
+            No complete passages found in this edit.
+          </p>
+        ) : (
+          highlights.map((highlight) => (
+            <div
+              key={highlight.startMs}
+              className="space-y-2 rounded-md border border-border p-2"
             >
-              {highlight.name}
-              <span className="ml-1 text-fg-subtle">
-                {formatTime(highlight.endMs - highlight.startMs, false)}
-              </span>
-            </button>
-            <button
-              type="button"
-              className={quietBtn}
-              disabled={creating}
-              onClick={async () => {
-                setCreating(true);
-                try {
-                  await onCreateClip(highlight.name, highlight);
-                } catch {
-                  toast.error("Could not create the highlight clip.");
-                  setCreating(false);
-                }
-              }}
-            >
-              Create highlight clip
-            </button>
-          </div>
-        ))
-      )}
-    </Section>
+              <button
+                type="button"
+                onClick={() => onSeek(highlight.startMs)}
+                className="flex w-full cursor-pointer items-center gap-2 rounded text-left text-xs hover:bg-muted"
+                aria-label={`Jump to highlight at ${formatTime(highlight.outputMs, false)}. ${highlight.name}`}
+              >
+                <FiPlay className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="font-mono tabular-nums text-fg-subtle">
+                  {formatTime(highlight.outputMs, false)} ·{" "}
+                  {formatTime(highlight.endMs - highlight.startMs, false)} long
+                </span>
+              </button>
+              <p className="text-xs leading-relaxed text-fg-muted [overflow-wrap:anywhere]">
+                {highlight.excerpt}
+              </p>
+              <button
+                type="button"
+                className={quietBtn}
+                disabled={creating}
+                onClick={async () => {
+                  setCreating(true);
+                  try {
+                    await onCreateClip(highlight.name, {
+                      startMs: highlight.startMs,
+                      endMs: highlight.endMs,
+                    });
+                  } catch {
+                    toast.error("Could not create the highlight clip.");
+                  } finally {
+                    setCreating(false);
+                  }
+                }}
+              >
+                Create highlight clip
+              </button>
+            </div>
+          ))
+        )}
+      </Section>
+    </>
   );
 }
 
