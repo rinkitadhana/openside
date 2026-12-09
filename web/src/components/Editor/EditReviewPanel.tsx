@@ -36,7 +36,11 @@ function ReviewLinks({ sessionId, editId }: Pick<ReviewPanelProps, "sessionId" |
   const [busy, setBusy] = useState(false);
   const reviewed = new Set(reviews.data?.filter(({ token }) => token).map(({ exportId }) => exportId));
   const eligible = exports.filter(
-    (item) => item.status === "READY" && !!item.durationMs && !reviewed.has(item.id),
+    (item) =>
+      item.status === "READY" &&
+      item.quality != null &&
+      !!item.durationMs &&
+      !reviewed.has(item.id),
   );
   const exportId = eligible.find(({ id }) => id === selected)?.id ?? eligible[0]?.id;
 
