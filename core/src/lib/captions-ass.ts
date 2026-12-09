@@ -3,16 +3,17 @@
  *
  * The look matches the editor preview: bold DejaVu Sans (the font bundled in
  * core/assets/fonts and served to the editor), white text with a black outline
- * or a dark box, the spoken word in yellow. Each word gets its own event with
+ * or a dark box, the spoken word in the highlight color. Each word gets its own event with
  * that word colored, so the highlight steps word by word.
  */
 
 import type { CaptionCue } from "../editor-shared/captions.ts";
 import { unitScale } from "../editor-shared/layout.ts";
-import type { CaptionSettings } from "../editor-shared/types.ts";
+import {
+	type CaptionSettings,
+	DEFAULT_CAPTION_HIGHLIGHT,
+} from "../editor-shared/types.ts";
 
-/** Same yellow as the preview (#FFD60A), as ASS &HAABBGGRR. */
-const HIGHLIGHT = "&H000AD6FF&";
 const WHITE = "&H00FFFFFF&";
 
 const ALIGNMENT = { bottom: 2, middle: 5, top: 8 } as const;
@@ -49,6 +50,9 @@ export function buildAss(params: {
 	const unit = unitScale(width, height);
 	const size = Math.round(settings.size * unit);
 	const box = settings.style === "box";
+	const color = settings.highlightColor ?? DEFAULT_CAPTION_HIGHLIGHT;
+	const highlight =
+		`&H00${color.slice(5, 7)}${color.slice(3, 5)}${color.slice(1, 3)}&`.toUpperCase();
 	const outline = box
 		? Math.round(size * 0.28)
 		: Math.max(2, Math.round(size * 0.09));
@@ -87,7 +91,7 @@ export function buildAss(params: {
 			const end = cue.words[i + 1]?.startMs ?? cue.endMs;
 			if (clip(end) <= clip(start)) return;
 			const text = texts
-				.map((t, j) => (j === i ? `{\\c${HIGHLIGHT}}${t}{\\c${WHITE}}` : t))
+				.map((t, j) => (j === i ? `{\\c${highlight}}${t}{\\c${WHITE}}` : t))
 				.join(" ");
 			lines.push(
 				`Dialogue: 0,${assTime(clip(start))},${assTime(clip(end))},Default,,0,0,0,,${text}`,

@@ -1,5 +1,5 @@
 import express, { type Response } from "express";
-import { authorize } from "../controllers/editor-controller";
+import { authorizeEditorContext } from "../controllers/editor-controller";
 import { sensitiveLimiter } from "../lib/rate-limit";
 import { authMiddleware } from "../middlewares/auth-middleware";
 import {
@@ -23,7 +23,7 @@ function fail(res: Response, status: number, message: string): void {
 
 ownerEditReviewRouter.use(authMiddleware, async (req, res, next) => {
 	res.set("Cache-Control", "no-store");
-	if (await authorize(req, res)) next();
+	if (await authorizeEditorContext(req, res)) next();
 });
 
 ownerEditReviewRouter.get("/versions", async (req, res) => {

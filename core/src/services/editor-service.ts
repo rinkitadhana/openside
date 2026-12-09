@@ -9,6 +9,7 @@ import {
 	type EditState,
 	type LayerPosition,
 	type LayoutTrack,
+	MAX_EDIT_LAYERS,
 	type Scene,
 	type SceneLayout,
 	type TrackSettings,
@@ -193,6 +194,14 @@ export function parseEditState(input: unknown): EditState | null {
 		captions.position = cap.position as CaptionPosition;
 		captions.size = Math.round(clamp(cap.size, 24, 120));
 		captions.highlight = cap.highlight !== false;
+		if (cap.highlightColor !== undefined) {
+			if (
+				typeof cap.highlightColor !== "string" ||
+				!COLOR_RE.test(cap.highlightColor)
+			)
+				return null;
+			captions.highlightColor = cap.highlightColor.toLowerCase();
+		}
 	}
 
 	const wordCorrections: EditState["wordCorrections"] = {};
@@ -219,7 +228,8 @@ export function parseEditState(input: unknown): EditState | null {
 	}
 	const layers: EditLayer[] = [];
 	if (raw.layers !== undefined) {
-		if (!Array.isArray(raw.layers) || raw.layers.length > 12) return null;
+		if (!Array.isArray(raw.layers) || raw.layers.length > MAX_EDIT_LAYERS)
+			return null;
 		const ids = new Set<string>();
 		for (const layer of raw.layers) {
 			if (!layer || typeof layer !== "object") return null;
