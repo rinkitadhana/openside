@@ -39,6 +39,15 @@ import {
 	placeCaptionWords,
 } from "../editor-shared/captions.ts";
 import {
+	NO_AUDIBLE_EXPORT_AUDIO,
+	hasRetainedTrackAudio,
+	isAudibleTrack,
+} from "../editor-shared/exportAudio.ts";
+import {
+	type AudioExportFormat,
+	EXPORT_CONTENT_TYPE,
+} from "../editor-shared/exportFormats.ts";
+import {
 	layerAnchor,
 	layerBox,
 	layerFontSize,
@@ -130,6 +139,7 @@ export async function renderExport(
 		select: {
 			id: true,
 			status: true,
+			format: true,
 			quality: true,
 			normalizeAudio: true,
 			watermark: true,
@@ -161,7 +171,8 @@ export async function renderExport(
 		}
 
 		const base = ASPECT_SIZE[edit.canvas.aspect];
-		const scale = row.quality / 1080;
+		const quality = row.quality ?? 1080;
+		const scale = quality / 1080;
 		const size = {
 			width: evenDim(Math.round(base.w * scale)),
 			height: evenDim(Math.round(base.h * scale)),
@@ -183,129 +194,168 @@ export async function renderExport(
 			timings[name] = Date.now() - phaseStart;
 			phaseStart = Date.now();
 		};
-		const inputs = await resolveInputs(take.tracks, dir);
-		const chunks = planChunks(plan);
-		const setProgress = progressReporter(exportId);
-
-		// Video: chunks in parallel.
-		const chunkFiles: string[] = chunks.map((_, i) =>
-			path.join(dir, `chunk-${String(i).padStart(4, "0")}.mp4`),
+		const audioOnly = row.format !== "mp4";
+		const inputs = await resolveInputs(
+			audioOnly
+				? take.tracks.filter((track) =>
+						hasRetainedTrackAudio(plan, edit, track),
+					)
+				: take.tracks,
+			dir,
+			audioOnly,
 		);
-		const helpers = await prepareHelpers(dir, edit, plan, inputs);
-		const layerInputs = await prepareLayerInputs(dir, take.sessionId, plan);
-
-		// Captions from the transcript, timed on the plan's exact frames.
-		let cues: CaptionCue[] = [];
-		if (edit.captions.enabled) {
-			const words = await loadTakeWords(take.sessionId, take.tracks);
-			cues = buildCaptionCues(
-				placeCaptionWords(
-					words.map((word) => correctedWord(word, edit.wordCorrections)),
-					take.tracks,
-					edit.tracks,
-				),
-				planTimeMapper(plan),
-				CAPTION_MAX_CHARS[edit.canvas.aspect],
-			);
-		}
-		const chunkStartFrames: number[] = [];
-		chunks.reduce((frames, chunk) => {
-			chunkStartFrames.push(frames);
-			return frames + chunk.frames;
-		}, 0);
-		let done = 0;
-		await runPool(chunks, CHUNK_CONCURRENCY, async (chunk, i) => {
+		const setProgress = progressReporter(exportId);
+		const outPath = path.join(dir, `export.${row.format}`);
+		let chunkCount = 0;
+		if (row.format !== "mp4") {
 			await stopIfCanceled(exportId);
-			let captionsFile: string | undefined;
-			if (cues.length > 0) {
-				const fromMs = frameToMs(chunkStartFrames[i] ?? 0, plan.fps);
-				const ass = buildAss({
-					cues,
-					fromMs,
-					toMs: fromMs + frameToMs(chunk.frames, plan.fps),
-					settings: edit.captions,
-					width: plan.width,
-					height: plan.height,
-				});
-				if (ass) {
-					captionsFile = path.join(dir, `captions-${i}.ass`);
-					await writeFile(captionsFile, ass);
-				}
-			}
-			await renderChunk({
-				captionsFile,
-				chunk,
+			await setProgress(0.1);
+			const layerInputs = await prepareLayerInputs(
+				dir,
+				take.sessionId,
+				plan,
+				true,
+			);
+			await stopIfCanceled(exportId);
+			await setProgress(0.2);
+			await renderAudio({
+				dir,
 				plan,
 				edit,
 				inputs,
-				helpers,
 				layerInputs,
-				quality: row.quality,
-				watermark: row.watermark,
-				output: chunkFiles[i] as string,
+				format: row.format,
+				normalize: row.normalizeAudio,
+				output: outPath,
+				beforeInput: () => stopIfCanceled(exportId),
+				onInputPrepared: (fraction) => setProgress(0.2 + fraction * 0.55),
 			});
-			done += 1;
-			await setProgress((done / chunks.length) * VIDEO_SHARE);
-		});
-		phase("video");
+			await setProgress(0.95);
+			phase("audio");
+		} else {
+			const chunks = planChunks(plan);
+			chunkCount = chunks.length;
 
-		// Audio: one continuous pass.
-		await stopIfCanceled(exportId);
-		const audioPath = path.join(dir, "audio.m4a");
-		await renderAudio({
-			dir,
-			plan,
-			edit,
-			inputs,
-			layerInputs,
-			normalize: row.normalizeAudio,
-			output: audioPath,
-		});
-		await setProgress(VIDEO_SHARE + AUDIO_SHARE);
-		phase("audio");
+			// Video: chunks in parallel.
+			const chunkFiles: string[] = chunks.map((_, i) =>
+				path.join(dir, `chunk-${String(i).padStart(4, "0")}.mp4`),
+			);
+			const helpers = await prepareHelpers(dir, edit, plan, inputs);
+			const layerInputs = await prepareLayerInputs(dir, take.sessionId, plan);
 
-		// Join + mux.
-		const listPath = path.join(dir, "chunks.txt");
-		await writeFile(
-			listPath,
-			chunkFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"),
-		);
-		const outPath = path.join(dir, "export.mp4");
-		await runFfmpeg(
-			[
-				"-y",
-				"-v",
-				"error",
-				"-f",
-				"concat",
-				"-safe",
-				"0",
-				"-i",
+			// Captions from the transcript, timed on the plan's exact frames.
+			let cues: CaptionCue[] = [];
+			if (edit.captions.enabled) {
+				const words = await loadTakeWords(take.sessionId, take.tracks);
+				cues = buildCaptionCues(
+					placeCaptionWords(
+						words.map((word) => correctedWord(word, edit.wordCorrections)),
+						take.tracks,
+						edit.tracks,
+					),
+					planTimeMapper(plan),
+					CAPTION_MAX_CHARS[edit.canvas.aspect],
+				);
+			}
+			const chunkStartFrames: number[] = [];
+			chunks.reduce((frames, chunk) => {
+				chunkStartFrames.push(frames);
+				return frames + chunk.frames;
+			}, 0);
+			let done = 0;
+			await runPool(chunks, CHUNK_CONCURRENCY, async (chunk, i) => {
+				await stopIfCanceled(exportId);
+				let captionsFile: string | undefined;
+				if (cues.length > 0) {
+					const fromMs = frameToMs(chunkStartFrames[i] ?? 0, plan.fps);
+					const ass = buildAss({
+						cues,
+						fromMs,
+						toMs: fromMs + frameToMs(chunk.frames, plan.fps),
+						settings: edit.captions,
+						width: plan.width,
+						height: plan.height,
+					});
+					if (ass) {
+						captionsFile = path.join(dir, `captions-${i}.ass`);
+						await writeFile(captionsFile, ass);
+					}
+				}
+				await renderChunk({
+					captionsFile,
+					chunk,
+					plan,
+					edit,
+					inputs,
+					helpers,
+					layerInputs,
+					quality,
+					watermark: row.watermark,
+					output: chunkFiles[i] as string,
+				});
+				done += 1;
+				await setProgress((done / chunks.length) * VIDEO_SHARE);
+			});
+			phase("video");
+
+			// Audio: one continuous pass.
+			await stopIfCanceled(exportId);
+			const audioPath = path.join(dir, "audio.m4a");
+			await renderAudio({
+				dir,
+				plan,
+				edit,
+				inputs,
+				layerInputs,
+				normalize: row.normalizeAudio,
+				output: audioPath,
+			});
+			await setProgress(VIDEO_SHARE + AUDIO_SHARE);
+			phase("audio");
+
+			// Join + mux.
+			const listPath = path.join(dir, "chunks.txt");
+			await writeFile(
 				listPath,
-				"-i",
-				audioPath,
-				"-map",
-				"0:v:0",
-				"-map",
-				"1:a:0",
-				"-c",
-				"copy",
-				"-movflags",
-				"+faststart",
-				outPath,
-			],
-			MUX_TIMEOUT_MS,
-		);
+				chunkFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"),
+			);
+			await runFfmpeg(
+				[
+					"-y",
+					"-v",
+					"error",
+					"-f",
+					"concat",
+					"-safe",
+					"0",
+					"-i",
+					listPath,
+					"-i",
+					audioPath,
+					"-map",
+					"0:v:0",
+					"-map",
+					"1:a:0",
+					"-c",
+					"copy",
+					"-movflags",
+					"+faststart",
+					outPath,
+				],
+				MUX_TIMEOUT_MS,
+			);
 
-		phase("mux");
-		const probe = await probeMedia(outPath);
+			phase("mux");
+		}
+
+		const probe = audioOnly ? null : await probeMedia(outPath);
 		const fileSize = (await stat(outPath)).size;
 		const ownerPrefix = take.spaceId
 			? `spaces/${take.spaceId}`
 			: `screen/${take.userId}`;
-		const outputKey = `${ownerPrefix}/sessions/${take.sessionId}/edits/${row.edit.id}/exports/${exportId}.mp4`;
+		const outputKey = `${ownerPrefix}/sessions/${take.sessionId}/edits/${row.edit.id}/exports/${exportId}.${row.format}`;
 		await stopIfCanceled(exportId);
-		await putFileObject(outputKey, outPath, "video/mp4");
+		await putFileObject(outputKey, outPath, EXPORT_CONTENT_TYPE[row.format]);
 
 		const finished = await prisma.editExport.updateMany({
 			where: { id: exportId, status: "RENDERING" },
@@ -313,10 +363,11 @@ export async function renderExport(
 				status: "READY",
 				progress: 1,
 				outputKey,
-				width: probe.size?.width ?? size.width,
-				height: probe.size?.height ?? size.height,
+				width: probe ? (probe.size?.width ?? size.width) : null,
+				height: probe ? (probe.size?.height ?? size.height) : null,
 				durationMs:
-					probe.durationMs ?? Math.round(frameToMs(plan.totalFrames, plan.fps)),
+					probe?.durationMs ??
+					Math.round(frameToMs(plan.totalFrames, plan.fps)),
 				fileSize: BigInt(fileSize),
 				finishedAt: new Date(),
 			},
@@ -327,7 +378,7 @@ export async function renderExport(
 			throw new ExportCanceledError();
 		}
 		console.log(
-			`[Export] ${exportId} ready: ${plan.pieces.length} pieces in ${chunks.length} chunks, ${(fileSize / 1e6).toFixed(1)} MB`,
+			`[Export] ${exportId} ready (${row.format}): ${plan.pieces.length} pieces in ${chunkCount} video chunks, ${(fileSize / 1e6).toFixed(1)} MB`,
 			timings,
 		);
 	} catch (error) {
@@ -338,8 +389,8 @@ export async function renderExport(
 		console.error(`[Export] ${exportId} failed:`, error);
 		if (!finalAttempt) throw error;
 		await prisma.editExport
-			.update({
-				where: { id: exportId },
+			.updateMany({
+				where: { id: exportId, status: "RENDERING" },
 				data: {
 					status: "FAILED",
 					error: (error instanceof Error ? error.message : String(error)).slice(
@@ -411,6 +462,7 @@ const LOCAL_COPY_LIMIT_BYTES =
 async function resolveInputs(
 	tracks: TrackSource[],
 	dir: string,
+	audioOnly: boolean,
 ): Promise<Map<string, Input>> {
 	// The audio file counts too when it isn't the master itself (a WAV).
 	const totalBytes = tracks.reduce(
@@ -420,7 +472,9 @@ async function resolveInputs(
 			(t.audioKey !== t.masterKey ? Number(t.fileSize ?? 0) / 4 : 0),
 		0,
 	);
-	const copyLocally = totalBytes > 0 && totalBytes <= LOCAL_COPY_LIMIT_BYTES;
+	// Audio-only exports read the needed audio packets via ranged source URLs.
+	const copyLocally =
+		!audioOnly && totalBytes > 0 && totalBytes <= LOCAL_COPY_LIMIT_BYTES;
 	const fetchFile = async (key: string, name: string) => {
 		if (!copyLocally) {
 			return presignGet(key, { expiresInSeconds: URL_TTL_SECONDS });
@@ -594,6 +648,7 @@ async function prepareLayerInputs(
 	dir: string,
 	sessionId: string,
 	plan: RenderPlan,
+	audioOnly = false,
 ) {
 	const layers = new Map(
 		plan.pieces.flatMap((piece) =>
@@ -601,7 +656,10 @@ async function prepareLayerInputs(
 		),
 	);
 	const inputs = new Map<string, LayerInput>();
-	await runPool([...layers.values()], 3, async (layer) => {
+	const selected = [...layers.values()].filter(
+		(layer) => !audioOnly || (layer.kind === "music" && layer.volume > 0),
+	);
+	await runPool(selected, 3, async (layer) => {
 		const file = path.join(dir, `layer-${layer.id}`);
 		if (layer.kind === "text") {
 			await writeFile(file, layer.text);
@@ -1166,24 +1224,32 @@ export async function renderAudio(params: {
 	edit: EditState;
 	inputs: Map<string, Input>;
 	layerInputs: Map<string, LayerInput>;
+	format?: AudioExportFormat;
 	normalize: boolean;
 	output: string;
+	beforeInput?: () => Promise<void>;
+	onInputPrepared?: (fraction: number) => Promise<void>;
 }): Promise<void> {
-	const { dir, plan, edit, inputs, layerInputs } = params;
+	const { dir, plan, edit, inputs, layerInputs, format } = params;
 	const totalSeconds = plan.totalFrames / plan.fps;
-	const audible = [...inputs.values()].filter((input) => {
-		const settings = edit.tracks[input.track.id];
-		return (
-			input.track.hasAudio && !settings?.muted && (settings?.volume ?? 1) > 0
-		);
-	});
+	const audible = [...inputs.values()].filter(({ track }) =>
+		format
+			? hasRetainedTrackAudio(plan, edit, track)
+			: isAudibleTrack(edit, track),
+	);
 
-	const encode = ["-c:a", "aac", "-b:a", "192k", "-ar", String(SAMPLE_RATE)];
+	const codecs = {
+		wav: ["-c:a", "pcm_s16le", "-rf64", "auto", "-f", "wav"],
+		mp3: ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"],
+		aac: ["-c:a", "aac", "-b:a", "192k"],
+	};
+	const encode = [...codecs[format ?? "aac"], "-ar", String(SAMPLE_RATE)];
 	const music = edit.layers.filter(
 		(layer) =>
 			layer.kind === "music" && layer.volume > 0 && layerInputs.has(layer.id),
 	);
 	if (audible.length === 0 && music.length === 0) {
+		if (format) throw new Error(NO_AUDIBLE_EXPORT_AUDIO);
 		await runFfmpeg([
 			"-y",
 			"-v",
@@ -1201,7 +1267,11 @@ export async function renderAudio(params: {
 	}
 
 	const raws: { file: string; volume: number }[] = [];
+	let prepared = 0;
+	const markPrepared = () =>
+		params.onInputPrepared?.(++prepared / (audible.length + music.length));
 	await runPool(audible, 2, async (input, i) => {
+		await params.beforeInput?.();
 		const file = path.join(dir, `audio-${i}.raw`);
 		const offsetMs =
 			input.audioUrl === input.url
@@ -1221,8 +1291,10 @@ export async function renderAudio(params: {
 			await writeTrackAudio(input, plan, file, offsetMs);
 		}
 		raws[i] = { file, volume: edit.tracks[input.track.id]?.volume ?? 1 };
+		await markPrepared();
 	});
 	await runPool(music, 2, async (layer, i) => {
+		await params.beforeInput?.();
 		if (layer.kind !== "music") return;
 		const input = layerInputs.get(layer.id);
 		if (!input) return;
@@ -1233,7 +1305,9 @@ export async function renderAudio(params: {
 				: null,
 		);
 		raws[audible.length + i] = { file, volume: layer.volume };
+		await markPrepared();
 	});
+	await params.beforeInput?.();
 
 	const args = ["-y", "-v", "error"];
 	const filters: string[] = [];

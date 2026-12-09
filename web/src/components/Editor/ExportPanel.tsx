@@ -1,4 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  EXPORT_FORMATS,
+  type EditorExportFormat,
+} from "@editor-shared/exportFormats";
 import { useEffect, useRef, useState } from "react";
 import {
   FiAlertCircle,
@@ -27,9 +31,24 @@ const QUALITIES = [
   { value: 2160, label: "4K" },
 ];
 
+const FORMAT_DETAILS: Record<EditorExportFormat, string> = {
+  mp4: "Video",
+  wav: "Uncompressed audio at 48 kHz",
+  mp3: "Compressed audio at 192 kbps",
+};
+
+const choiceClass = (selected: boolean) =>
+  cn(
+    "h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
+    selected
+      ? "bg-background text-foreground shadow-xs"
+      : "text-fg-muted hover:text-foreground",
+  );
+
 const formatSize = (bytes: string | null) => {
   const n = Number(bytes ?? 0);
   if (!n) return null;
+  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
   return n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`;
 };
 
@@ -59,12 +78,16 @@ const ExportRow = ({
       setBusy(false);
     }
   };
-  const label = QUALITIES.find((q) => q.value === item.quality)?.label;
+  const format = item.format ?? "mp4";
+  const quality = QUALITIES.find((q) => q.value === item.quality)?.label;
   const older = item.editVersion < version;
   return (
     <li className="space-y-1.5 px-4 py-3">
       <div className="flex items-center gap-2 text-xs">
-        <span className="font-medium text-foreground">{label}</span>
+        <span className="font-medium text-foreground">
+          {format.toUpperCase()}
+          {format === "mp4" && quality ? ` ${quality}` : ""}
+        </span>
         {item.durationMs !== null && (
           <span className="text-fg-subtle">
             {formatTime(item.durationMs, false)}
@@ -85,6 +108,7 @@ const ExportRow = ({
           {item.status === "READY" && item.downloadUrl && (
             <a
               href={item.downloadUrl}
+              aria-label={`Download ${format.toUpperCase()}`}
               className="flex h-7 items-center gap-1.5 rounded-md bg-muted px-2.5 font-medium text-foreground transition-opacity hover:opacity-80"
             >
               <FiDownload className="size-3.5" />
@@ -137,7 +161,7 @@ const ExportRow = ({
 };
 
 /**
- * Header button + popover: pick a quality, render on the server, download.
+ * Header button and popover for rendering and downloading an edit.
  * Saves any pending change first so the export always matches what's on
  * screen.
  */
@@ -153,6 +177,7 @@ const ExportPanel = ({
   flush: () => Promise<boolean>;
 }) => {
   const [open, setOpen] = useState(false);
+  const [format, setFormat] = useState<EditorExportFormat>("mp4");
   const [quality, setQuality] = useState(Math.min(1080, maxQuality));
   const [normalizeAudio, setNormalizeAudio] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -163,6 +188,10 @@ const ExportPanel = ({
   const cuts = useEditStore((s) => s.cuts);
   const durationMs = useEditStore((s) => s.durationMs);
   const finalMs = keptDuration(cuts, durationMs);
+  const exportLabel =
+    format === "mp4"
+      ? QUALITIES.find((q) => q.value === quality)?.label
+      : format.toUpperCase();
 
   // Close on outside click / Escape.
   useEffect(() => {
@@ -188,7 +217,12 @@ const ExportPanel = ({
         toast.error("Save your edit first - it couldn't be saved.");
         return;
       }
-      await startExport(sessionId, { quality, normalizeAudio, editId });
+      await startExport(sessionId, {
+        format,
+        quality: format === "mp4" ? quality : undefined,
+        normalizeAudio,
+        editId,
+      });
       await queryClient.invalidateQueries({
         queryKey: ["editor-exports", sessionId],
       });
@@ -223,39 +257,58 @@ const ExportPanel = ({
       </button>
 
       {open && (
-        <div className="absolute right-0 top-10 z-50 w-80 overflow-hidden rounded-xl border border-border bg-background shadow-lg">
+        <div className="absolute right-0 top-10 z-50 w-[min(20rem,calc(100vw-1rem))] overflow-hidden rounded-xl border border-border bg-background shadow-lg">
           <div className="space-y-3 border-b border-border p-4">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
-                Export video
+                Export edit
               </h2>
               <p className="text-[11px] text-fg-subtle">
-                MP4 · {formatTime(finalMs, false)} long · rendered on our
-                servers, you can keep editing.
+                {FORMAT_DETAILS[format]} · {formatTime(finalMs, false)} long
               </p>
             </div>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-              {QUALITIES.map((q) => {
-                const locked = q.value > maxQuality;
-                return (
+            <div
+              role="group"
+              aria-label="Export format"
+              className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1"
+            >
+              {EXPORT_FORMATS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={format === value}
+                  onClick={() => setFormat(value)}
+                  className={choiceClass(format === value)}
+                >
+                  {value.toUpperCase()}
+                </button>
+              ))}
+            </div>
+            {format === "mp4" && (
+              <div
+                role="group"
+                aria-label="Video quality"
+                className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1"
+              >
+                {QUALITIES.map((q) => (
                   <button
                     key={q.value}
                     type="button"
-                    disabled={locked}
-                    title={locked ? "Not included in your plan" : undefined}
+                    aria-pressed={quality === q.value}
+                    disabled={q.value > maxQuality}
+                    title={
+                      q.value > maxQuality
+                        ? "Not included in your plan"
+                        : undefined
+                    }
                     onClick={() => setQuality(q.value)}
-                    className={cn(
-                      "h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
-                      quality === q.value
-                        ? "bg-background text-foreground shadow-xs"
-                        : "text-fg-muted hover:text-foreground",
-                    )}
+                    className={choiceClass(quality === q.value)}
                   >
                     {q.label}
                   </button>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs text-foreground">Even out loudness</p>
@@ -280,7 +333,7 @@ const ExportPanel = ({
               ) : (
                 <FiUploadCloud className="size-3.5" />
               )}
-              Export {QUALITIES.find((q) => q.value === quality)?.label}
+              Export {exportLabel}
             </button>
           </div>
           {exports.length > 0 ? (

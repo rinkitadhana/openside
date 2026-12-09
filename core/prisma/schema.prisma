@@ -581,8 +581,9 @@ model EditExport {
   id         String       @id @default(cuid())
   editId     String
   edit       Edit         @relation(fields: [editId], references: [id], onDelete: Cascade)
-  // 720 | 1080 | 2160 - short side of the output frame.
-  quality    Int
+  format     EditorExportFormat @default(mp4)
+  // 720 | 1080 | 2160 - short side of the output frame, for video only.
+  quality    Int?
   // The edit as it was when Export was pressed: later edits don't change a
   // render already in flight.
   editVersion Int
@@ -627,6 +628,12 @@ model EditReviewComment {
   createdAt  DateTime   @default(now())
 
   @@index([reviewId, createdAt])
+}
+
+enum EditorExportFormat {
+  mp4
+  wav
+  mp3
 }
 
 enum ExportStatus {

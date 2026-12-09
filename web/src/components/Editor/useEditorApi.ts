@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import type { EditorExportFormat } from "@editor-shared/exportFormats";
 import type { EditLayer } from "@editor-shared/types";
 import api from "@/lib/axiosInstance";
 import type { EditState, EditorProject, TrackPeaks } from "./editorTypes";
@@ -152,7 +153,8 @@ export type ExportStatus =
 
 export interface EditorExport {
   id: string;
-  quality: number;
+  format?: EditorExportFormat;
+  quality: number | null;
   status: ExportStatus;
   progress: number;
   editVersion: number;
@@ -187,7 +189,12 @@ export const useExports = (sessionId: string, editId: string) =>
 
 export async function startExport(
   sessionId: string,
-  body: { quality: number; normalizeAudio: boolean; editId: string },
+  body: {
+    format?: EditorExportFormat;
+    quality?: number;
+    normalizeAudio: boolean;
+    editId: string;
+  },
 ): Promise<{ exportId: string }> {
   const { data } = await api.post<ApiResponse<{ exportId: string }>>(
     `/editor/${sessionId}/exports`,
