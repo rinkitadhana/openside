@@ -360,29 +360,39 @@ export interface StoredEdit {
 export async function getOrCreateMainEdit(
 	sessionId: string,
 ): Promise<StoredEdit> {
-	const existing = await prisma.edit.findFirst({
-		where: { recordingSessionId: sessionId, kind: "main" },
-		orderBy: { createdAt: "asc" },
-		select: { id: true, version: true, state: true },
-	});
-	if (existing) {
-		return {
-			id: existing.id,
-			version: existing.version,
-			state: parseEditState(existing.state) ?? defaultEditState(),
-		};
-	}
-	const state = defaultEditState();
-	const created = await prisma.edit.create({
-		data: {
-			recordingSessionId: sessionId,
-			kind: "main",
-			name: "Main edit",
-			state: state as object,
+	return prisma.$transaction(
+		async (tx) => {
+			// Lock the parent row even when there is no edit row to lock yet.
+			await tx.$queryRaw`
+			SELECT "id" FROM "RecordingSession"
+			WHERE "id" = ${sessionId} FOR NO KEY UPDATE
+		`;
+			const existing = await tx.edit.findFirst({
+				where: { recordingSessionId: sessionId, kind: "main" },
+				orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+				select: { id: true, version: true, state: true },
+			});
+			if (existing) {
+				return {
+					id: existing.id,
+					version: existing.version,
+					state: parseEditState(existing.state) ?? defaultEditState(),
+				};
+			}
+			const state = defaultEditState();
+			const created = await tx.edit.create({
+				data: {
+					recordingSessionId: sessionId,
+					kind: "main",
+					name: "Main edit",
+					state: state as object,
+				},
+				select: { id: true, version: true },
+			});
+			return { ...created, state };
 		},
-		select: { id: true, version: true },
-	});
-	return { ...created, state };
+		{ isolationLevel: "ReadCommitted" },
+	);
 }
 
 export type SaveEditResult =
