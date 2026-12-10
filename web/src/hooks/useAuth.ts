@@ -1,9 +1,8 @@
 import {
   useAuth as useClerkAuth,
   useClerk,
-  useSignIn,
-  useSignUp,
-} from "@clerk/clerk-react";
+} from "@clerk/react";
+import { useSignIn, useSignUp } from "@clerk/react/legacy";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 

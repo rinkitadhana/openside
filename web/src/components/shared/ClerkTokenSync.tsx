@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "@clerk/react";
 import { clearAuthTokenGetter, setAuthTokenGetter } from "@/lib/authToken";
 import { useLayoutEffect } from "react";
 

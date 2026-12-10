@@ -21,7 +21,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useAuth as useClerkAuth } from "@clerk/clerk-react";
+import { useAuth as useClerkAuth } from "@clerk/react";
 import { useEntitlements } from "@/hooks/useUsage";
 
 /** What the browser's share picker opens on: a screen, a window or this tab. */

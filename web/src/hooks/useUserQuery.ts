@@ -1,4 +1,4 @@
-import { useAuth as useClerkAuth } from "@clerk/clerk-react";
+import { useAuth as useClerkAuth } from "@clerk/react";
 import { useQuery } from "@tanstack/react-query";
 import api from "@/lib/axiosInstance";
 

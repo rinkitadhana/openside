@@ -1,4 +1,4 @@
-import { AuthenticateWithRedirectCallback } from "@clerk/clerk-react";
+import { AuthenticateWithRedirectCallback } from "@clerk/react";
 import ProtectedRoute from "@/components/shared/ProtectedRoute";
 import LandingPage from "@/pages/LandingPage";
 import LocalMediaProvider from "@/components/ScreenRecorder/LocalMediaProvider";

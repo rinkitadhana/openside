@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth as useClerkAuth } from "@clerk/clerk-react";
+import { useAuth as useClerkAuth } from "@clerk/react";
 import api from "@/lib/axiosInstance";
 import { toast } from "@/lib/toast";
 import { useGetMe, type MeUser } from "@/hooks/useUserQuery";

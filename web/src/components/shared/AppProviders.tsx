@@ -1,4 +1,4 @@
-import { ClerkProvider } from "@clerk/clerk-react";
+import { ClerkProvider } from "@clerk/react";
 import { ThemeProvider } from "@/components/shared/ThemeProvider";
 import ClerkTokenSync from "@/components/shared/ClerkTokenSync";
 import { QueryProvider } from "@/utils/QueryProvider";

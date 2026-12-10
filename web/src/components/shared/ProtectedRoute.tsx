@@ -1,6 +1,6 @@
 import AppLoader from "@/components/shared/AppLoader"
 import { useGetMe } from "@/hooks/useUserQuery"
-import { useAuth, useClerk } from "@clerk/clerk-react"
+import { useAuth, useClerk } from "@clerk/react"
 import { useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 

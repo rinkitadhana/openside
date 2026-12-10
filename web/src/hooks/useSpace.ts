@@ -10,7 +10,7 @@ import type {
   SpaceResponse,
   UserSpacesResponse,
 } from "@/types/spaceTypes";
-import { useAuth as useClerkAuth } from "@clerk/clerk-react";
+import { useAuth as useClerkAuth } from "@clerk/react";
 
 type CachedSpace = SpaceResponse["data"] | null;
 
