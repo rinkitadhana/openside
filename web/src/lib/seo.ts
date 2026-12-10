@@ -3,6 +3,7 @@
 // crawlers, and the pages read it to keep the head in sync after navigation.
 
 export const SITE_URL = "https://openside.pro";
+export const X_PROFILE_URL = "https://x.com/useopenside";
 
 export interface SeoMeta {
   /** Short page name, used in breadcrumbs. */
@@ -69,7 +70,7 @@ const SITE_GRAPH = [
     logo: `${SITE_URL}/apple-touch-icon.png`,
     sameAs: [
       "https://github.com/rinkitadhana/openside",
-      "https://x.com/damngruz",
+      X_PROFILE_URL,
     ],
   },
   {

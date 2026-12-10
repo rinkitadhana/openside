@@ -13,6 +13,7 @@ import HowItWorksDiagram from "@/components/landing/HowItWorksDiagram";
 import JsonLd from "@/components/landing/JsonLd";
 import UseCasesShowcase from "@/components/landing/UseCasesShowcase";
 import {
+  discordInviteUrl,
   faqs as defaultFaqs,
   features,
   pricingPlans,
@@ -39,7 +40,7 @@ export const HeroCTAs = ({ animated = false }: { animated?: boolean }) => {
         className="flex select-none items-center gap-2 rounded-lg bg-white px-4.5 py-2.5 text-[0.9375rem] font-semibold text-[#131313] transition-colors hover:bg-white/90 cursor-pointer disabled:cursor-not-allowed disabled:opacity-70"
       />
       <a
-        href="https://discord.gg/chWCvASzP"
+        href={discordInviteUrl}
         target="_blank"
         rel="noopener noreferrer"
         className="flex select-none cursor-pointer items-center gap-2 rounded-lg bg-[#131313] px-4.5 py-2.5 text-[0.9375rem] font-semibold text-white transition-colors hover:bg-[#131313]/90"

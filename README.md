@@ -126,6 +126,12 @@ app.
 
 ## Getting Started (Local Dev)
 
+### Preview the public website
+
+From `web/`, run `pnpm install` and then `pnpm dev:marketing`. Open
+http://localhost:3000 to preview the public pages without Clerk credentials or
+the backend. Sign-in, the dashboard, and recording require the full setup below.
+
 ### Prerequisites
 
 - **Node.js** 20+ and **pnpm** 10+ (`corepack enable`)

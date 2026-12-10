@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ComponentProps } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@clerk/react";
 import { Loader2 } from "lucide-react";
@@ -7,6 +7,7 @@ import { BsFillRecordCircleFill } from "react-icons/bs";
 import { Button } from "@/components/shared/ui/button";
 import type { AuthMode } from "@/components/auth/AuthModal";
 import { useCreateCheckout } from "@/hooks/useUsage";
+import { isMarketingPreview } from "@/lib/marketingPreview";
 import { toast } from "@/lib/toast";
 
 // These components read Clerk's auth state themselves so the auth check runs in
@@ -16,7 +17,11 @@ import { toast } from "@/lib/toast";
 
 type OpenAuth = (mode: AuthMode) => void;
 
-export const HeaderAuthCTA = memo(
+const headerButtonClass =
+  "w-[104px] rounded-lg bg-foreground text-background hover:bg-foreground/90 sm:w-[132px]";
+const previewHint = "Sign-in is unavailable in the local marketing preview";
+
+const AuthenticatedHeaderCTA = memo(
   ({ onOpenAuth }: { onOpenAuth: OpenAuth }) => {
     const { isSignedIn, isLoaded } = useAuth();
 
@@ -24,7 +29,7 @@ export const HeaderAuthCTA = memo(
       return (
         <Button
           disabled
-          className="w-[104px] rounded-lg bg-foreground text-background hover:bg-foreground/90 sm:w-[132px]"
+          className={headerButtonClass}
         >
           <Loader2 className="animate-spin" />
         </Button>
@@ -34,7 +39,7 @@ export const HeaderAuthCTA = memo(
     if (isSignedIn) {
       return (
         <Button
-          className="w-[104px] rounded-lg bg-foreground text-background hover:bg-foreground/90 sm:w-[132px]"
+          className={headerButtonClass}
           asChild
         >
           <Link to="/dashboard/home">Dashboard</Link>
@@ -44,7 +49,7 @@ export const HeaderAuthCTA = memo(
 
     return (
       <Button
-        className="w-[104px] rounded-lg bg-foreground text-background hover:bg-foreground/90 sm:w-[132px]"
+        className={headerButtonClass}
         onClick={() => onOpenAuth("signup")}
       >
         Get Started
@@ -52,12 +57,37 @@ export const HeaderAuthCTA = memo(
     );
   },
 );
-HeaderAuthCTA.displayName = "HeaderAuthCTA";
+AuthenticatedHeaderCTA.displayName = "AuthenticatedHeaderCTA";
+
+const PreviewHeaderCTA: (
+  props: ComponentProps<typeof AuthenticatedHeaderCTA>,
+) => React.JSX.Element = () => (
+  <Button
+    disabled
+    title={previewHint}
+    className={`${headerButtonClass} disabled:pointer-events-auto disabled:cursor-not-allowed`}
+  >
+    Get Started
+  </Button>
+);
+
+export const HeaderAuthCTA = isMarketingPreview
+  ? PreviewHeaderCTA
+  : AuthenticatedHeaderCTA;
 
 // The hero's "Start Recording" button. Reads Clerk auth itself so the check
 // stays isolated from the rest of the (animated) hero. Signed in → straight to
 // the dashboard. Signed out → open the auth modal.
-export const StartRecordingCTA = memo(
+const RecordingButton = (props: ComponentProps<"button">) => (
+  <button type="button" {...props}>
+    <BsFillRecordCircleFill
+      className={isMarketingPreview ? "size-4 text-red-500" : "size-4 animate-pulse text-red-500"}
+    />
+    Start Recording
+  </button>
+);
+
+const AuthenticatedStartRecordingCTA = memo(
   ({ className, onOpenAuth }: { className: string; onOpenAuth: OpenAuth }) => {
     const { isSignedIn, isLoaded } = useAuth();
     const navigate = useNavigate();
@@ -72,24 +102,34 @@ export const StartRecordingCTA = memo(
     };
 
     return (
-      <button
-        type="button"
+      <RecordingButton
         onClick={handleClick}
         disabled={!isLoaded}
         className={className}
-      >
-        <BsFillRecordCircleFill className="size-4 animate-pulse text-red-500" />
-        Start Recording
-      </button>
+      />
     );
   },
 );
-StartRecordingCTA.displayName = "StartRecordingCTA";
+AuthenticatedStartRecordingCTA.displayName = "AuthenticatedStartRecordingCTA";
+
+const PreviewStartRecordingCTA = ({
+  className,
+}: ComponentProps<typeof AuthenticatedStartRecordingCTA>) => (
+  <RecordingButton
+    disabled
+    title={previewHint}
+    className={`${className} disabled:cursor-not-allowed disabled:opacity-50`}
+  />
+);
+
+export const StartRecordingCTA = isMarketingPreview
+  ? PreviewStartRecordingCTA
+  : AuthenticatedStartRecordingCTA;
 
 // The pricing-card button. Reads Clerk auth itself so the check stays isolated
 // from the rest of the landing page. Signed out → open the auth modal. Signed in
 // → Pro starts a Polar checkout, everything else goes to the dashboard.
-export const PricingCTA = memo(
+const AuthenticatedPricingCTA = memo(
   ({
     label,
     isPro,
@@ -138,4 +178,22 @@ export const PricingCTA = memo(
     );
   },
 );
-PricingCTA.displayName = "PricingCTA";
+AuthenticatedPricingCTA.displayName = "AuthenticatedPricingCTA";
+
+const PreviewPricingCTA = ({
+  label,
+  className,
+}: ComponentProps<typeof AuthenticatedPricingCTA>) => (
+  <button
+    type="button"
+    disabled
+    title={previewHint}
+    className={`${className} disabled:cursor-not-allowed disabled:opacity-50`}
+  >
+    {label}
+  </button>
+);
+
+export const PricingCTA = isMarketingPreview
+  ? PreviewPricingCTA
+  : AuthenticatedPricingCTA;

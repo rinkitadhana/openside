@@ -3,11 +3,12 @@ import { ThemeProvider } from "@/components/shared/ThemeProvider";
 import ClerkTokenSync from "@/components/shared/ClerkTokenSync";
 import { QueryProvider } from "@/utils/QueryProvider";
 import { ToastHost } from "@/lib/toast";
+import { isMarketingPreview } from "@/lib/marketingPreview";
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
-  if (!clerkPublishableKey) {
+  if (!isMarketingPreview && !clerkPublishableKey) {
     return (
       <div className="min-h-screen w-full bg-background text-foreground flex items-center justify-center p-6">
         <div className="max-w-2xl w-full border border-border rounded-xl p-6 bg-secondary">
@@ -26,6 +27,23 @@ VITE_API_SOCKET_URL=http://localhost:4000`}
     );
   }
 
+  const content = (
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      disableTransitionOnChange
+    >
+      <QueryProvider>
+        {!isMarketingPreview && <ClerkTokenSync />}
+        {children}
+        <ToastHost />
+      </QueryProvider>
+    </ThemeProvider>
+  );
+
+  if (isMarketingPreview) return content;
+
   return (
     <ClerkProvider
       publishableKey={clerkPublishableKey}
@@ -33,18 +51,7 @@ VITE_API_SOCKET_URL=http://localhost:4000`}
       signInFallbackRedirectUrl="/dashboard/home"
       signUpFallbackRedirectUrl="/dashboard/home"
     >
-      <ThemeProvider
-        attribute="class"
-        defaultTheme="system"
-        enableSystem
-        disableTransitionOnChange
-      >
-        <QueryProvider>
-          <ClerkTokenSync />
-          {children}
-          <ToastHost />
-        </QueryProvider>
-      </ThemeProvider>
+      {content}
     </ClerkProvider>
   );
 }
