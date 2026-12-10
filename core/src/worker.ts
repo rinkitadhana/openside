@@ -17,15 +17,24 @@ import type IORedis from "ioredis";
 import { prisma } from "./db/index.ts";
 import { logFfmpegAvailability } from "./lib/ffmpeg-check.ts";
 import {
+	EDITOR_PREPARE_QUEUE,
+	EXPORT_QUEUE,
+	type EditorPrepareJob,
+	type ExportJob,
 	FINALIZE_QUEUE,
 	type FinalizeJob,
 	QUEUE_ROLES,
 	TRANSCODE_QUEUE,
+	TRANSCRIBE_QUEUE,
 	type TranscodeJob,
+	type TranscribeJob,
 	closeQueueConnections,
 	createConnection,
+	getEditorPrepareQueue,
+	getExportQueue,
 	getFinalizeQueue,
 	getTranscodeQueue,
+	getTranscribeQueue,
 	isQueueConfigured,
 } from "./lib/queue.ts";
 import { resolveWorkerRole } from "./lib/worker-role.ts";
@@ -33,12 +42,15 @@ import {
 	type DownloadFormat,
 	transcodeToR2,
 } from "./services/download-service.ts";
+import { renderExport } from "./services/editor-export-service.ts";
+import { prepareEditorTrack } from "./services/editor-prepare-service.ts";
 import {
 	finalizeSession,
 	finalizeTrack,
 	requestTrackFinalize,
 } from "./services/finalization-service.ts";
 import { finalizeScreenSession } from "./services/screen-finalization-service.ts";
+import { runTranscription } from "./services/transcription-service.ts";
 
 if (!isQueueConfigured()) {
 	console.error(
@@ -138,6 +150,34 @@ async function processTranscodeJob(job: Job<TranscodeJob>): Promise<void> {
 	await transcodeToR2(masterKey, targetKey, format as DownloadFormat);
 }
 
+async function processEditorPrepareJob(
+	job: Job<EditorPrepareJob>,
+): Promise<void> {
+	console.log(
+		`[Worker:editor-prepare] picked job ${job.id} for output ${job.data.outputId}`,
+	);
+	await prepareEditorTrack(job.data.outputId);
+}
+
+async function processExportJob(job: Job<ExportJob>): Promise<void> {
+	console.log(
+		`[Worker:export] picked job ${job.id} for export ${job.data.exportId}`,
+	);
+	// Earlier attempts throw so BullMQ retries; the last one records FAILED.
+	await renderExport(job.data.exportId, {
+		finalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+	});
+}
+
+async function processTranscribeJob(job: Job<TranscribeJob>): Promise<void> {
+	console.log(
+		`[Worker:transcribe] picked job ${job.id} for transcript ${job.data.transcriptId}`,
+	);
+	await runTranscription(job.data.transcriptId, {
+		finalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+	});
+}
+
 interface QueueDefinition {
 	name: keyof typeof QUEUE_ROLES;
 	process: (job: Job) => Promise<unknown>;
@@ -155,6 +195,21 @@ const QUEUE_DEFINITIONS: QueueDefinition[] = [
 		name: TRANSCODE_QUEUE,
 		process: processTranscodeJob,
 		getQueue: getTranscodeQueue,
+	},
+	{
+		name: EDITOR_PREPARE_QUEUE,
+		process: processEditorPrepareJob,
+		getQueue: getEditorPrepareQueue,
+	},
+	{
+		name: EXPORT_QUEUE,
+		process: processExportJob,
+		getQueue: getExportQueue,
+	},
+	{
+		name: TRANSCRIBE_QUEUE,
+		process: processTranscribeJob,
+		getQueue: getTranscribeQueue,
 	},
 ];
 

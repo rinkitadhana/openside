@@ -11,7 +11,7 @@ const ROOM_CODE_PATTERN = /^\/[ABCDEFGHJKMNPRTUWXY234579]{5}$/i;
 // marketing page, or room link gets a real 404, so search engines don't index
 // it as a copy of the site.
 const APP_PATH_PATTERN =
-  /^\/(?:dashboard(?:\/.*)?|share\/[^/]+|sso-callback|meeting-ended)\/?$/;
+  /^\/(?:dashboard(?:\/.*)?|(?:share|review|recording-request)\/[^/]+|sso-callback|meeting-ended)\/?$/;
 
 const MEETING_OG_TITLE = "Ready for the recording?";
 const MEETING_OG_DESCRIPTION =

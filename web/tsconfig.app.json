@@ -15,7 +15,8 @@
     "ignoreDeprecations": "6.0",
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@editor-shared/*": ["../core/src/editor-shared/*"]
     }
   },
   "include": ["src"]

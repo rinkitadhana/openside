@@ -31,7 +31,7 @@ import {
  *  segments are byte-concatenated and wrapped in a WAV header at finalization. */
 export type TrackType = "combined" | "audio" | "screen" | "camera" | "pcm";
 
-const PUT_URL_TTL_SECONDS = 60 * 10; // 10 min - generous for a slow chunk upload
+export const PUT_URL_TTL_SECONDS = 60 * 10; // 10 min - generous for a slow chunk upload
 const GET_URL_TTL_SECONDS = 60 * 10; // 10 min - only needs to start playback/download; a leaked link dies fast
 
 /**
@@ -148,6 +148,7 @@ export async function presignPut(
 	key: string,
 	contentType: string,
 	contentLength?: number,
+	createOnly = false,
 ): Promise<string> {
 	// Resolves from the recording session's infra stamp: the owner's own R2 for
 	// self-hosted sessions, platform R2 otherwise.
@@ -157,11 +158,16 @@ export async function presignPut(
 		Key: key,
 		ContentType: contentType,
 		...(contentLength !== undefined ? { ContentLength: contentLength } : {}),
+		...(createOnly ? { IfNoneMatch: "*" } : {}),
 	});
 
 	return getSignedUrl(r2.client, command, {
 		expiresIn: PUT_URL_TTL_SECONDS,
-		signableHeaders: new Set(["content-type", "content-length"]),
+		signableHeaders: new Set([
+			"content-type",
+			"content-length",
+			...(createOnly ? ["if-none-match"] : []),
+		]),
 	});
 }
 
@@ -172,7 +178,7 @@ export async function presignPut(
  */
 export async function presignGet(
 	key: string,
-	opts?: { downloadName?: string },
+	opts?: { downloadName?: string; expiresInSeconds?: number },
 ): Promise<string> {
 	const r2 = await resolveR2ForRead(key);
 	const command = new GetObjectCommand({
@@ -184,7 +190,7 @@ export async function presignGet(
 	});
 
 	return getSignedUrl(r2.client, command, {
-		expiresIn: GET_URL_TTL_SECONDS,
+		expiresIn: opts?.expiresInSeconds ?? GET_URL_TTL_SECONDS,
 	});
 }
 
@@ -241,6 +247,24 @@ export async function downloadObjectToFile(
 	await pipeline(res.Body as Readable, createWriteStream(filePath));
 }
 
+/** Upload a small in-memory object (JSON, a waveform) to R2. */
+export async function putBufferObject(
+	key: string,
+	body: Buffer,
+	contentType: string,
+): Promise<void> {
+	const r2 = await resolveR2ForKey(key);
+	await r2.client.send(
+		new PutObjectCommand({
+			Bucket: r2.bucket,
+			Key: key,
+			Body: body,
+			ContentType: contentType,
+			ContentLength: body.length,
+		}),
+	);
+}
+
 /** Upload a local file stream to R2 without loading the whole file in memory. */
 export async function putFileObject(
 	key: string,
@@ -278,15 +302,23 @@ export async function deleteObjects(keys: string[]): Promise<void> {
 	}
 
 	for (const { r2, keys: groupKeys } of groups.values()) {
-		// S3/R2 DeleteObjects accepts up to 1000 keys per request.
-		for (let i = 0; i < groupKeys.length; i += 1000) {
-			const batch = groupKeys.slice(i, i + 1000);
-			await r2.client.send(
-				new DeleteObjectsCommand({
-					Bucket: r2.bucket,
-					Delete: { Objects: batch.map((Key) => ({ Key })) },
-				}),
-			);
+		await deleteObjectsInBucket(r2, groupKeys);
+	}
+}
+
+export async function deleteObjectsInBucket(r2: R2Infra, keys: string[]) {
+	for (let i = 0; i < keys.length; i += 1000) {
+		const result = await r2.client.send(
+			new DeleteObjectsCommand({
+				Bucket: r2.bucket,
+				Delete: {
+					Objects: keys.slice(i, i + 1000).map((Key) => ({ Key })),
+					Quiet: true,
+				},
+			}),
+		);
+		if (result.Errors?.some(({ Code }) => Code !== "NoSuchKey")) {
+			throw new Error("R2 did not delete every object in the batch");
 		}
 	}
 }
@@ -332,6 +364,12 @@ export interface PrefixTarget {
 	buckets: R2Infra[];
 }
 
+function verifyDeletablePrefix(prefix: string) {
+	if (!DELETABLE_PREFIX.test(prefix) || prefix.includes("..")) {
+		throw new Error(`Refusing to delete unscoped prefix "${prefix}"`);
+	}
+}
+
 /**
  * Where a prefix's objects can live. Resolve this BEFORE deleting the rows a
  * self-host session's bucket is looked up from.
@@ -339,9 +377,7 @@ export interface PrefixTarget {
 export async function resolvePrefixTarget(
 	prefix: string,
 ): Promise<PrefixTarget> {
-	if (!DELETABLE_PREFIX.test(prefix) || prefix.includes("..")) {
-		throw new Error(`Refusing to delete unscoped prefix "${prefix}"`);
-	}
+	verifyDeletablePrefix(prefix);
 	return { prefix, buckets: await resolveR2CandidatesForKey(prefix) };
 }
 
@@ -357,6 +393,7 @@ export async function deletePrefixTargets(
 	let deleted = 0;
 	const done = new Set<string>();
 	for (const { prefix, buckets } of targets) {
+		verifyDeletablePrefix(prefix);
 		for (const r2 of buckets) {
 			const id = `${r2.bucket}:${r2.selfHost}:${prefix}`;
 			if (done.has(id)) continue;
@@ -374,14 +411,12 @@ export async function deletePrefixTargets(
 					object.Key ? [object.Key] : [],
 				);
 				if (keys.length === 0) break;
-				await r2.client.send(
-					new DeleteObjectsCommand({
-						Bucket: r2.bucket,
-						Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
-					}),
-				);
+				await deleteObjectsInBucket(r2, keys);
 				deleted += keys.length;
 				if (!listed.IsTruncated) break;
+				if (page === MAX_PREFIX_PAGES - 1) {
+					throw new Error("R2 cleanup exceeded the prefix page limit");
+				}
 			}
 		}
 	}

@@ -1,6 +1,6 @@
 import { Clapperboard } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { backdropMotion, panelMotion, usePresence } from "@/hooks/usePresence";
 import {
   FiCalendar,
@@ -11,6 +11,7 @@ import {
   FiEye,
   FiFilter,
   FiFolder,
+  FiLink2,
   FiLoader,
   FiMonitor,
   FiShare2,
@@ -54,6 +55,7 @@ import RecordingDescription from "./RecordingDescription";
 import ProjectCard from "./ProjectCard";
 import ScreenRecordingsSection from "./ScreenRecordingsSection";
 import UploadVideoButton from "./UploadVideoButton";
+import EditTakeButton from "./EditTakeButton";
 import VideoPlayer from "@/components/shared/VideoPlayer";
 import InlineTitle, {
   type InlineTitleHandle,
@@ -158,23 +160,27 @@ const TrackPlayer = ({ output }: { output: FinalOutput | null }) => {
 // Delete, each its own button. Only the host gets them.
 const RecordingSessionActions = ({
   shareToken,
+  editSessionId,
   onRename,
   onShare,
   onDelete,
 }: {
   shareToken?: string | null;
+  /** Take to open in the editor (shows the Edit button). */
+  editSessionId?: string;
   /** Starts editing the title in place. */
   onRename?: () => void;
   onShare?: () => void;
   onDelete?: () => void;
 }) => {
-  if (!onRename && !onShare && !onDelete) return null;
+  if (!editSessionId && !onRename && !onShare && !onDelete) return null;
   return (
     <div
       role="group"
       aria-label="Recording actions"
       className="flex shrink-0 items-center gap-1.5"
     >
+      {editSessionId && <EditTakeButton sessionId={editSessionId} />}
       {onShare && (
         <button
           type="button"
@@ -226,6 +232,7 @@ const RecordingHeader = ({
   session?: RecordingSession;
   processing?: boolean;
   shareToken?: string | null;
+  editSessionId?: string;
   onShare?: () => void;
   onRename?: (title: string) => void;
   onDelete?: () => void;
@@ -786,6 +793,11 @@ const SpaceOutputs = ({
             session={activeTake.session}
             processing={activeTake.processing}
             shareToken={activeTake.session?.shareToken}
+            editSessionId={
+              canManage && !activeTake.processing && activeTake.rows.length > 0
+                ? activeTake.id
+                : undefined
+            }
             onRename={
               canManage
                 ? (next: string) => onRenameSession(activeTake.id, next)
@@ -1425,6 +1437,15 @@ const RecordingsLibrary = () => {
         </div>
         {/* Always shown, even before the first recording. */}
         <div className="flex shrink-0 items-center gap-2">
+          <Link
+            to="/dashboard/project/requests"
+            aria-label="Recording requests"
+            title="Recording requests"
+            className="flex h-9 w-9 items-center justify-center gap-2 rounded-md border border-border bg-muted text-sm font-medium text-foreground transition-opacity hover:opacity-80 sm:w-auto sm:px-3"
+          >
+            <FiLink2 size={14} />
+            <span className="hidden sm:inline">Requests</span>
+          </Link>
           <UploadVideoButton variant="brand" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

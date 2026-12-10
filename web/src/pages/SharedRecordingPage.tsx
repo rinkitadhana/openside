@@ -8,7 +8,7 @@
 
 import { useRef, useState, type Ref } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useAuth as useClerkAuth } from "@clerk/clerk-react";
+import { useAuth as useClerkAuth } from "@clerk/react";
 import { FiLoader, FiVideo } from "react-icons/fi";
 import { LuChevronDown, LuDownload, LuPlay } from "react-icons/lu";
 import PageTitle from "@/components/shared/PageTitle";

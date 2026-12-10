@@ -24,12 +24,17 @@ import {
 	resolveR2CredentialsForSpace,
 } from "./infra-service.ts";
 
-function getEgressClient(infra: LiveKitInfra): EgressClient {
+export function getEgressClient(
+	infra: LiveKitInfra,
+	requestTimeout?: number,
+): EgressClient {
 	const serviceUrl = infra.url
 		.replace(/^wss:\/\//, "https://")
 		.replace(/^ws:\/\//, "http://");
 
-	return new EgressClient(serviceUrl, infra.apiKey, infra.apiSecret);
+	return new EgressClient(serviceUrl, infra.apiKey, infra.apiSecret, {
+		requestTimeout,
+	});
 }
 
 async function r2Upload(spaceId: string): Promise<S3Upload> {

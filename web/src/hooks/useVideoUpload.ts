@@ -31,7 +31,7 @@ export type VideoUploadState = "idle" | "uploading" | "error";
 
 export class UploadError extends Error {}
 
-function extOf(file: File): string | null {
+export function extOf(file: File): string | null {
   const fromName = file.name.split(".").pop()?.toLowerCase();
   if (fromName && EXTS.has(fromName)) return fromName;
   if (file.type === "video/mp4") return "mp4";

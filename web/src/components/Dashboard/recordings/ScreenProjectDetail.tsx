@@ -26,6 +26,7 @@ import {
   type ScreenRecording,
 } from "@/hooks/useScreenRecordings";
 import RecordingDescription from "./RecordingDescription";
+import EditTakeButton from "./EditTakeButton";
 import { useCommentsRailResizer } from "@/components/shared/CommentsRailResizer";
 import RecordingComments, {
   RecordingCommentsSkeleton,
@@ -421,6 +422,9 @@ const ScreenProjectDetail = ({ sessionId }: { sessionId: string }) => {
                 <FiEye className="size-3.5" />
                 {rec.viewCount ?? 0} {rec.viewCount === 1 ? "view" : "views"}
               </span>
+            )}
+            {rec.status === "READY" && screenVideoKind && (
+              <EditTakeButton sessionId={rec.id} />
             )}
             {screenVideoKind && (
               <button

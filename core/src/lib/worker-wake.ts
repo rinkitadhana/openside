@@ -13,6 +13,9 @@ const wakeUrls: Record<WorkerRole, string | undefined> = {
 	general: normalizeUrl(
 		process.env.GENERAL_WORKER_WAKE_URL ?? process.env.WORKER_WAKE_URL,
 	),
+	export: normalizeUrl(
+		process.env.EXPORT_WORKER_WAKE_URL ?? process.env.WORKER_WAKE_URL,
+	),
 };
 const wakeSecret = process.env.WORKER_WAKE_SECRET;
 

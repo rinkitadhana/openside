@@ -49,6 +49,7 @@ const plans: {
       "No watermark",
       "Cloud backup",
       "Upload videos",
+      "Video editor",
     ],
     featured: true,
   },
@@ -66,6 +67,7 @@ const plans: {
       "No watermark",
       "Cloud backup",
       "Upload videos",
+      "Video editor",
     ],
   },
 ];

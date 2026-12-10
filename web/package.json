@@ -13,7 +13,7 @@
     "deploy": "pnpm run build && wrangler deploy"
   },
   "dependencies": {
-    "@clerk/clerk-react": "^5.37.0",
+    "@clerk/react": "6.20.1",
     "@livekit/components-react": "^2.9.20",
     "@livekit/components-styles": "^1.2.0",
     "@livekit/track-processors": "^0.8.1",
@@ -34,7 +34,9 @@
     "react-icons": "^5.5.0",
     "react-router-dom": "^7.6.3",
     "socket.io-client": "^4.8.1",
-    "tailwind-merge": "^3.3.0"
+    "tailwind-merge": "^3.3.0",
+    "zundo": "2.3.0",
+    "zustand": "5.1.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.39.0",

@@ -1,4 +1,4 @@
-import { AuthenticateWithRedirectCallback } from "@clerk/clerk-react";
+import { AuthenticateWithRedirectCallback } from "@clerk/react";
 import ProtectedRoute from "@/components/shared/ProtectedRoute";
 import LandingPage from "@/pages/LandingPage";
 import LocalMediaProvider from "@/components/ScreenRecorder/LocalMediaProvider";
@@ -24,11 +24,15 @@ const DashboardCalendarPage = lazy(
   () => import("@/pages/DashboardCalendarPage"),
 );
 const DashboardProjectPage = lazy(() => import("@/pages/DashboardProjectPage"));
+const RecordingRequestsPage = lazy(() => import("@/pages/RecordingRequestsPage"));
+const GuestRecordingPage = lazy(() => import("@/pages/GuestRecordingPage"));
 const DashboardSettingsPage = lazy(
   () => import("@/pages/DashboardSettingsPage"),
 );
 const ScreenRecorderPage = lazy(() => import("@/pages/ScreenRecorderPage"));
 const SharedRecordingPage = lazy(() => import("@/pages/SharedRecordingPage"));
+const EditorPage = lazy(() => import("@/pages/EditorPage"));
+const EditReviewPage = lazy(() => import("@/pages/EditReviewPage"));
 const MeetingEndedPage = lazy(() => import("@/pages/MeetingEndedPage"));
 const RoomPage = lazy(() => import("@/pages/RoomPage"));
 const SocketProvider = lazy(() =>
@@ -71,6 +75,7 @@ const App = () => {
         <Suspense fallback={<AppLoader />}>
         <Routes>
       {marketingRoutes}
+      <Route path="/recording-request/:token" element={<GuestRecordingPage />} />
       <Route
         path="/sso-callback"
         element={
@@ -114,6 +119,7 @@ const App = () => {
         }
       >
         <Route index element={<DashboardProjectPage />} />
+        <Route path="requests" element={<RecordingRequestsPage />} />
         <Route path="screen/:screenSessionId" element={<DashboardProjectPage />} />
         <Route path=":spaceId" element={<DashboardProjectPage />} />
       </Route>
@@ -124,6 +130,14 @@ const App = () => {
             <DashboardWrapper>
               <DashboardSettingsPage />
             </DashboardWrapper>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/dashboard/editor/:sessionId"
+        element={
+          <ProtectedRoute>
+            <EditorPage />
           </ProtectedRoute>
         }
       />
@@ -139,6 +153,7 @@ const App = () => {
       {/* Public share link - no ProtectedRoute: the token is the credential.
           Must stay above /:roomId, which would otherwise swallow it. */}
       <Route path="/share/:token" element={<SharedRecordingPage />} />
+      <Route path="/review/:token" element={<EditReviewPage />} />
       <Route
         path="/:roomId"
         element={

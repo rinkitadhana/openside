@@ -4,7 +4,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const clientDir = path.join(root, "dist/client");
@@ -22,7 +22,7 @@ if (!template.includes(ROOT_DIV)) {
 }
 
 const { render, SEO_PAGES } = await import(
-  path.join(serverDir, "entry-server.js")
+  pathToFileURL(path.join(serverDir, "entry-server.js")).href
 );
 
 await fs.mkdir(path.join(clientDir, "_pages"), { recursive: true });

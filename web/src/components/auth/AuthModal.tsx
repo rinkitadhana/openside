@@ -592,6 +592,7 @@ const AuthModal = ({
                             "Sign in"
                           )}
                         </button>
+                        {isSignup && <div id="clerk-captcha" />}
                       </form>
                     </div>
                   </>
