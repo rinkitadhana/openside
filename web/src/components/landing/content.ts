@@ -64,16 +64,16 @@ export const features = [
       "Every recording gets an accurate transcript. Edit by text, fix words once, and burn styled captions into your export.",
   },
   {
-    icon: Radio,
-    title: "Livestream to YouTube and Twitch",
-    description:
-      "Go live from your Space to YouTube and Twitch while still recording every guest locally in full quality.",
-  },
-  {
     icon: ScrollText,
     title: "Teleprompter",
     description:
       "Read your script without looking away. It scrolls on its own, with speed and text-size controls, and saves your draft.",
+  },
+  {
+    icon: Radio,
+    title: "Livestream to YouTube and Twitch",
+    description:
+      "Go live from your Space to YouTube and Twitch while still recording every guest locally in full quality.",
   },
 ];
 
