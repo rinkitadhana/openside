@@ -422,6 +422,36 @@ const SponsorPicker = () => {
   );
 };
 
+// Column top offsets (px) that stagger the grid; keep in sync with the classes.
+const TESTIMONIAL_OFFSETS: Record<number, number[]> = {
+  1: [0],
+  2: [0, 40],
+  3: [0, 56, 28],
+};
+
+/** Rough rendered height of a card: padding + caption + wrapped quote lines. */
+const estimateTestimonialHeight = (quote: string, columns: number) => {
+  const charsPerLine = columns === 3 ? 38 : 52;
+  const lines = quote
+    .split("\n")
+    .reduce(
+      (sum, part) => sum + Math.max(1, Math.ceil(part.length / charsPerLine)),
+      0,
+    );
+  return 48 + 60 + lines * 28 + 16; // padding, caption, text, gap
+};
+
+const testimonialColumns = (count: number) => {
+  const heights = [...TESTIMONIAL_OFFSETS[count]];
+  const columns: (typeof testimonials)[number][][] = heights.map(() => []);
+  for (const t of testimonials) {
+    const col = heights.indexOf(Math.min(...heights));
+    columns[col].push(t);
+    heights[col] += estimateTestimonialHeight(t.quote, count);
+  }
+  return columns;
+};
+
 export const TestimonialsSection = () => (
   <Section id="testimonials">
     <SectionHeading
@@ -429,7 +459,8 @@ export const TestimonialsSection = () => (
       title="What people are saying."
       description="A few words from around the internet."
     />
-    {/* Round-robin columns so the list order reads left to right, top first
+    {/* Masonry columns: each card goes to the currently shortest column, so
+        the list order still reads top first and the column ends stay balanced
         (CSS columns would fill each column top to bottom instead). */}
     {(
       [
@@ -451,43 +482,41 @@ export const TestimonialsSection = () => (
                   : ""
             }`}
           >
-            {testimonials
-              .filter((_, i) => i % count === col)
-              .map((t) => (
-                <figure
-                  key={t.url}
-                  className="flex flex-col rounded-2xl bg-foreground/[0.045] p-6"
-                >
-                  <blockquote className="whitespace-pre-line text-[0.9375rem] leading-7 text-foreground/80">
-                    “{t.quote}”
-                  </blockquote>
-                  <figcaption className="flex items-center gap-3 pt-5">
-                    <img
-                      src={t.avatar}
-                      alt=""
-                      loading="lazy"
-                      className="size-10 shrink-0 rounded-full bg-white object-cover"
-                    />
-                    <div className="min-w-0">
-                      <p className="font-bricolage truncate text-sm font-semibold text-foreground">
-                        {t.name}
-                      </p>
-                      <p className="truncate text-xs text-foreground/50">
-                        @{t.handle}
-                      </p>
-                    </div>
-                    <a
-                      href={t.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`View ${t.name}'s post on X`}
-                      className="ml-auto flex size-8 items-center justify-center rounded-md text-foreground/50 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-                    >
-                      <FaXTwitter className="size-4" />
-                    </a>
-                  </figcaption>
-                </figure>
-              ))}
+            {testimonialColumns(count)[col].map((t) => (
+              <figure
+                key={t.url}
+                className="flex flex-col rounded-2xl bg-foreground/[0.045] p-6"
+              >
+                <blockquote className="whitespace-pre-line text-[0.9375rem] leading-7 text-foreground/80">
+                  “{t.quote}”
+                </blockquote>
+                <figcaption className="flex items-center gap-3 pt-5">
+                  <img
+                    src={t.avatar}
+                    alt=""
+                    loading="lazy"
+                    className="size-10 shrink-0 rounded-full bg-white object-cover"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-bricolage truncate text-sm font-semibold text-foreground">
+                      {t.name}
+                    </p>
+                    <p className="truncate text-xs text-foreground/50">
+                      @{t.handle}
+                    </p>
+                  </div>
+                  <a
+                    href={t.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`View ${t.name}'s post on X`}
+                    className="ml-auto flex size-8 items-center justify-center rounded-md text-foreground/50 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                  >
+                    <FaXTwitter className="size-4" />
+                  </a>
+                </figcaption>
+              </figure>
+            ))}
           </div>
         ))}
       </div>
