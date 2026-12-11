@@ -1,4 +1,10 @@
-import { useId } from "react";
+import {
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useReducedMotion } from "framer-motion";
 
 // Diagram of the two paths media takes in a call: the compressed live call
@@ -21,6 +27,30 @@ const devices = [
 const LIVE = { y: 10, h: 124 };
 const STORAGE = { y: 322, h: 120, ry: 14 };
 const OUTPUT = { y: 270, h: 180 };
+
+const VIEW_W = 1000;
+const VIEW_H = 490; // keep nodes above the legend
+
+type NodeKey = "dev0" | "dev1" | "dev2" | "live" | "storage" | "output";
+type Offset = { x: number; y: number };
+
+// Base bounds of each node, used to keep dragged nodes inside the diagram.
+const bounds: Record<NodeKey, { x: number; y: number; w: number; h: number }> =
+  {
+    dev0: { x: DEVICE_X, y: 10, w: DEVICE_W, h: DEVICE_H + 16 },
+    dev1: { x: DEVICE_X, y: 165, w: DEVICE_W, h: DEVICE_H + 16 },
+    dev2: { x: DEVICE_X, y: 320, w: DEVICE_W, h: DEVICE_H + 16 },
+    live: { x: 390, y: 10, w: 220, h: 124 },
+    storage: { x: 390, y: 322, w: 220, h: 120 },
+    output: { x: 760, y: 270, w: 220, h: 180 },
+  };
+
+const ZERO: Offset = { x: 0, y: 0 };
+
+const curve = (x1: number, y1: number, x2: number, y2: number) => {
+  const mx = (x1 + x2) / 2;
+  return `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+};
 
 const outputs = [
   "Mixed recording",
@@ -53,17 +83,113 @@ const Box = ({
   />
 );
 
+const Draggable = ({
+  offset,
+  active,
+  onDown,
+  onMove,
+  onUp,
+  children,
+}: {
+  offset: Offset;
+  active: boolean;
+  onDown: (e: ReactPointerEvent<SVGGElement>) => void;
+  onMove: (e: ReactPointerEvent<SVGGElement>) => void;
+  onUp: () => void;
+  children: ReactNode;
+}) => (
+  <g
+    transform={`translate(${offset.x} ${offset.y})`}
+    onPointerDown={onDown}
+    onPointerMove={onMove}
+    onPointerUp={onUp}
+    onPointerCancel={onUp}
+    className={`touch-none ${active ? "cursor-grabbing" : "cursor-grab"}`}
+  >
+    {children}
+  </g>
+);
+
 const HowItWorksDiagram = () => {
   const id = useId().replace(/:/g, "");
   const reduceMotion = useReducedMotion();
-  const liveY = LIVE.y + LIVE.h / 2;
-  const storageY = STORAGE.y + STORAGE.h / 2;
-  const outputY = OUTPUT.y + 70;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<{
+    key: NodeKey;
+    startX: number;
+    startY: number;
+    orig: Offset;
+  } | null>(null);
+  const [offsets, setOffsets] = useState<Partial<Record<NodeKey, Offset>>>(
+    {},
+  );
+  const [dragging, setDragging] = useState<NodeKey | null>(null);
+  const off = (key: NodeKey) => offsets[key] ?? ZERO;
+
+  const toSvg = (e: ReactPointerEvent) => {
+    const ctm = svgRef.current?.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0 };
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+      ctm.inverse(),
+    );
+    return { x: pt.x, y: pt.y };
+  };
+
+  const onDown = (key: NodeKey) => (e: ReactPointerEvent<SVGGElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const { x, y } = toSvg(e);
+    drag.current = { key, startX: x, startY: y, orig: off(key) };
+    setDragging(key);
+  };
+
+  const onMove = (e: ReactPointerEvent<SVGGElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const { x, y } = toSvg(e);
+    const b = bounds[d.key];
+    const nx = Math.min(
+      Math.max(d.orig.x + x - d.startX, -b.x),
+      VIEW_W - b.x - b.w,
+    );
+    const ny = Math.min(
+      Math.max(d.orig.y + y - d.startY, -b.y),
+      VIEW_H - b.y - b.h,
+    );
+    setOffsets((prev) => ({ ...prev, [d.key]: { x: nx, y: ny } }));
+  };
+
+  const onUp = () => {
+    drag.current = null;
+    setDragging(null);
+  };
+
+  const dragProps = (key: NodeKey) => ({
+    offset: off(key),
+    active: dragging === key,
+    onDown: onDown(key),
+    onMove,
+    onUp,
+  });
+
+  const live = off("live");
+  const storage = off("storage");
+  const output = off("output");
+  const liveX = MID_X + live.x;
+  const liveY = LIVE.y + LIVE.h / 2 + live.y;
+  const storageInX = MID_X + storage.x;
+  const storageOutX = MID_X + MID_W + storage.x;
+  const storageY = STORAGE.y + STORAGE.h / 2 + storage.y;
+  const outputX = OUT_X + output.x;
+  const outputY = OUTPUT.y + 70 + output.y;
   const deviceRight = DEVICE_X + DEVICE_W;
-  const bend = (deviceRight + MID_X) / 2;
+  const devicePoint = (i: number, y: number) => {
+    const o = off(`dev${i}` as NodeKey);
+    return { x: deviceRight + o.x, y: y + DEVICE_H / 2 + o.y };
+  };
 
   return (
     <svg
+      ref={svgRef}
       viewBox="0 0 1000 530"
       role="img"
       aria-label="Each participant's browser records their camera and mic locally at full quality and uploads it in chunks to cloud storage, which is processed into a mixed recording and separate tracks. The live call runs separately through LiveKit and is never used for the recording."
@@ -85,11 +211,11 @@ const HowItWorksDiagram = () => {
 
       {/* Live call: dashed, two-way, compressed. */}
       {devices.map(({ y }, i) => {
-        const cy = y + DEVICE_H / 2;
+        const p = devicePoint(i, y);
         return (
           <path
             key={`live-${i}`}
-            d={`M${deviceRight} ${cy} C${bend} ${cy} ${bend} ${liveY} ${MID_X} ${liveY}`}
+            d={curve(p.x, p.y, liveX, liveY)}
             fill="none"
             className="stroke-foreground/30"
             strokeWidth={1.5}
@@ -100,8 +226,8 @@ const HowItWorksDiagram = () => {
 
       {/* Recording: solid, one-way, full quality, with chunks moving along. */}
       {devices.map(({ y }, i) => {
-        const cy = y + DEVICE_H / 2;
-        const d = `M${deviceRight} ${cy} C${bend} ${cy} ${bend} ${storageY} ${MID_X} ${storageY}`;
+        const p = devicePoint(i, y);
+        const d = curve(p.x, p.y, storageInX, storageY);
         return (
           <g key={`rec-${i}`}>
             <path
@@ -148,14 +274,14 @@ const HowItWorksDiagram = () => {
 
       {/* Storage → finished recording. */}
       <path
-        d={`M${MID_X + MID_W} ${storageY} C${(MID_X + MID_W + OUT_X) / 2} ${storageY} ${(MID_X + MID_W + OUT_X) / 2} ${outputY} ${OUT_X} ${outputY}`}
+        d={curve(storageOutX, storageY, outputX, outputY)}
         fill="none"
         className="stroke-foreground/60"
         strokeWidth={1.5}
         markerEnd={`url(#${id}-arrow)`}
       />
       <text
-        x={(MID_X + MID_W + OUT_X) / 2}
+        x={(storageOutX + outputX) / 2}
         y={Math.min(storageY, outputY) - 14}
         textAnchor="middle"
         className="fill-foreground/50 text-[12px]"
@@ -165,7 +291,7 @@ const HowItWorksDiagram = () => {
 
       {/* Participants, each drawn as a monitor. */}
       {devices.map(({ initial, name, y }, i) => (
-        <g key={`device-${i}`}>
+        <Draggable key={`device-${i}`} {...dragProps(`dev${i}` as NodeKey)}>
           <path
             d={`M${DEVICE_X + DEVICE_W / 2 - 10} ${y + DEVICE_H}h20l4 11h-28z`}
             className="fill-foreground/[0.06] stroke-border"
@@ -244,10 +370,11 @@ const HowItWorksDiagram = () => {
           >
             Up to 4K video, 48kHz audio
           </text>
-        </g>
+        </Draggable>
       ))}
 
       {/* Live call server. */}
+      <Draggable {...dragProps("live")}>
       <Box x={MID_X} y={LIVE.y} w={MID_W} h={LIVE.h} rx={10} />
       {/* Two rack units so the box reads as a server. */}
       {[0, 1].map((unit) => {
@@ -321,8 +448,10 @@ const HowItWorksDiagram = () => {
       >
         Never used for the recording
       </text>
+      </Draggable>
 
       {/* Storage, drawn as a database cylinder. */}
+      <Draggable {...dragProps("storage")}>
       <path
         d={`M${MID_X} ${STORAGE.y + STORAGE.ry}V${STORAGE.y + STORAGE.h - STORAGE.ry}A${MID_W / 2} ${STORAGE.ry} 0 0 0 ${MID_X + MID_W} ${STORAGE.y + STORAGE.h - STORAGE.ry}V${STORAGE.y + STORAGE.ry}`}
         className="fill-foreground/[0.03] stroke-border"
@@ -357,8 +486,10 @@ const HowItWorksDiagram = () => {
       >
         Your own R2 bucket if self-hosted
       </text>
+      </Draggable>
 
       {/* Finished recording. */}
+      <Draggable {...dragProps("output")}>
       <Box x={OUT_X} y={OUTPUT.y} w={OUT_W} h={OUTPUT.h} />
       <text
         x={OUT_X + 18}
@@ -395,6 +526,7 @@ const HowItWorksDiagram = () => {
           </g>
         );
       })}
+      </Draggable>
 
       {/* Legend. */}
       <g transform="translate(20 505)">

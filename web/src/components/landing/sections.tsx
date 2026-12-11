@@ -124,7 +124,7 @@ export const FeaturesGrid = () => (
       return (
         <article
           key={title}
-          className="flex flex-col rounded-2xl border border-border bg-foreground/[0.03] p-6"
+          className="flex flex-col rounded-2xl bg-foreground/[0.045] p-6"
         >
           <div className="flex size-11 items-center justify-center rounded-xl bg-(--landing-brand-tint)/45 text-(--landing-brand-text)">
             <Icon className="size-5" />
@@ -135,7 +135,7 @@ export const FeaturesGrid = () => (
           <p className="mt-2 text-sm leading-6 text-foreground/65">
             {description}
           </p>
-          <div className="relative mt-6 flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-[url('/img/landing/feature-bg.jpg')] bg-cover bg-center px-5 sm:aspect-[16/10]">
+          <div className="relative mt-6 flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl bg-[url('/img/landing/feature-bg.jpg')] bg-cover bg-center px-5 sm:aspect-[16/10]">
             {Demo && <Demo />}
           </div>
         </article>
@@ -151,7 +151,7 @@ const LaunchVideo = () => {
   const [playing, setPlaying] = useState(false);
 
   return (
-    <div className="relative mt-10 aspect-video w-full overflow-hidden rounded-2xl border border-border bg-[#131313] shadow-[0_0_12px_rgba(0,0,0,0.18),0_0_45px_rgba(0,0,0,0.08)]">
+    <div className="relative mt-10 aspect-video h-full w-full overflow-hidden rounded-2xl bg-[#131313] shadow-[0_0_12px_rgba(0,0,0,0.18),0_0_45px_rgba(0,0,0,0.08)]">
       {playing ? (
         <iframe
           src={`https://www.youtube-nocookie.com/embed/${LAUNCH_VIDEO_ID}?autoplay=1&rel=0`}
@@ -171,7 +171,7 @@ const LaunchVideo = () => {
             src={`https://i.ytimg.com/vi/${LAUNCH_VIDEO_ID}/maxresdefault.jpg`}
             alt=""
             loading="lazy"
-            className="size-full object-cover"
+            className="size-full scale-[1.02] object-cover"
           />
           <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors group-hover:bg-black/30">
             <span className="flex size-16 items-center justify-center rounded-full bg-white text-[#131313] shadow-lg transition-transform group-hover:scale-105 sm:size-20">
@@ -229,7 +229,7 @@ const PointsCard = ({
   points: { icon: ElementType; title: string; description: string }[];
 }) => (
   <div
-    className="rounded-2xl border border-border bg-foreground/[0.03] p-6 sm:p-8"
+    className="rounded-2xl bg-foreground/[0.045] p-6 sm:p-8"
   >
     <h3 className="font-bricolage text-lg font-semibold tracking-tight text-foreground">
       {title}
@@ -439,7 +439,7 @@ export const SponsorsSection = () => (
         {sponsors.map((sponsor) => (
           <figure
             key={sponsor.name}
-            className="flex flex-col rounded-2xl border border-border bg-foreground/[0.03] p-6"
+            className="flex flex-col rounded-2xl bg-foreground/[0.045] p-6"
           >
             <figcaption className="flex items-center gap-4">
               <div className="relative shrink-0">
@@ -530,7 +530,7 @@ export const PricingCards = () => {
           className={`flex flex-col rounded-2xl border p-6 text-foreground ${
             plan.featured
               ? "border-(--landing-brand-tint) bg-(--landing-brand-soft) shadow-[0_12px_34px_rgba(0,65,170,0.14)] ring-1 ring-(--landing-brand-tint)"
-              : "border-border bg-foreground/[0.03]"
+              : "border-transparent bg-foreground/[0.045]"
           }`}
         >
           <div className="flex items-center justify-between">

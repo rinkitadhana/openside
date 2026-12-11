@@ -526,9 +526,21 @@ export const ScreenRecorderDemo = () => {
 
 // The comments that pop in one after another in the share demo.
 const SHARE_COMMENTS = [
-  { name: "Maya", text: "This looks so clean 🔥", color: "#935ac9" },
-  { name: "Sam", text: "Love it, shipping today 🚀", color: "#0d9488" },
-  { name: "Alex", text: "Great walkthrough 👏", color: "#2563eb" },
+  {
+    name: "Maya",
+    text: "This looks so clean 🔥",
+    avatar: "https://randomuser.me/api/portraits/women/44.jpg",
+  },
+  {
+    name: "Sam",
+    text: "Love it, shipping today 🚀",
+    avatar: "https://randomuser.me/api/portraits/men/32.jpg",
+  },
+  {
+    name: "Alex",
+    text: "Great walkthrough 👏",
+    avatar: "https://randomuser.me/api/portraits/men/75.jpg",
+  },
 ];
 
 // Cursor tip target over the Share button, relative to the card.
@@ -627,12 +639,12 @@ export const CommentsDemo = () => {
               transition={{ duration: 0.35, ease: EASE }}
               className="flex items-center gap-2 rounded-xl border border-(--landing-line) bg-background px-2.5 py-2 shadow-[0_2px_10px_rgba(0,0,0,0.04)]"
             >
-              <span
-                className="flex size-6 shrink-0 items-center justify-center rounded-full text-[0.65rem] font-semibold text-white"
-                style={{ backgroundColor: c.color }}
-              >
-                {c.name[0]}
-              </span>
+              <img
+                src={c.avatar}
+                alt=""
+                loading="lazy"
+                className="size-6 shrink-0 rounded-full bg-foreground/10 object-cover"
+              />
               <div className="min-w-0">
                 <p className="text-[0.7rem] font-semibold leading-tight text-foreground">
                   {c.name}

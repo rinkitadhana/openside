@@ -24,10 +24,10 @@ const UseCasesShowcase = ({ items }: { items: UseCase[] }) => {
               type="button"
               onClick={() => setActive(i)}
               aria-pressed={isActive}
-              className={`group flex shrink-0 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-medium transition-colors md:shrink ${
+              className={`group flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors md:shrink ${
                 isActive
-                  ? "border-(--landing-brand-text) bg-(--landing-brand-text)/[0.08] text-(--landing-brand-text)"
-                  : "border-border bg-background text-foreground/70 hover:border-(--landing-brand-text)/40 hover:text-foreground"
+                  ? "bg-(--landing-brand-text)/[0.12] text-(--landing-brand-text)"
+                  : "bg-foreground/[0.045] text-foreground/70 hover:bg-foreground/[0.07] hover:text-foreground"
               }`}
             >
               <span
@@ -47,7 +47,7 @@ const UseCasesShowcase = ({ items }: { items: UseCase[] }) => {
         })}
       </div>
 
-      <div className="relative aspect-[4/5] overflow-hidden rounded-2xl border border-border bg-primary sm:aspect-[4/3] md:aspect-auto md:min-h-[30rem]">
+      <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-primary sm:aspect-[4/3] md:aspect-auto md:min-h-[30rem]">
         <AnimatePresence>
           <motion.div
             key={current.title}
