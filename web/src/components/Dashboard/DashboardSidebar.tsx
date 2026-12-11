@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   CalendarDays,
   ChevronDown,
-  Clapperboard,
   Crown,
   FolderClosed,
   House,
@@ -39,7 +38,6 @@ const navLinks = [
   { icon: House, name: "Home", to: "/dashboard/home" },
   { icon: FolderClosed, name: "Projects", to: "/dashboard/project" },
   { icon: CalendarDays, name: "Calendar", to: "/dashboard/calendar" },
-  { icon: Clapperboard, name: "Editor", to: "/dashboard/editor" },
 ];
 
 interface DashboardSidebarProps {
@@ -101,7 +99,7 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
           <NavLink
             key={to}
             to={to}
-            end={to !== "/dashboard/editor"}
+            end
             title={name}
             onClick={onNavigate}
             className={({ isActive }) => navLinkClass(isActive)}

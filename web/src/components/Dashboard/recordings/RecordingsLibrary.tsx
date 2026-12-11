@@ -905,39 +905,25 @@ const SkeletonSection = ({ title }: { title: string }) => (
 
 // Mirrors the projects page: the heading + filter button, then the same
 // sections the filter shows (Space Recordings, Screen recordings).
-const ProjectsListHeading = ({ editorEntry }: { editorEntry: boolean }) => (
+const ProjectsListHeading = () => (
   <div className="min-w-0 space-y-1">
-    <h1 className="text-xl font-semibold text-foreground">
-      {editorEntry ? "Editor" : "Projects"}
-    </h1>
+    <h1 className="text-xl font-semibold text-foreground">Projects</h1>
     <p className="text-sm text-fg-muted">
-      {editorEntry ? (
-        "Open a project, then choose Edit on the recording you want to edit."
-      ) : (
-        <>
-          <span className="sm:hidden">Preview and download your recordings.</span>
-          <span className="hidden sm:inline">
-            Your recordings, ready to preview and download.
-          </span>
-        </>
-      )}
+      <span className="sm:hidden">Preview and download your recordings.</span>
+      <span className="hidden sm:inline">
+        Your recordings, ready to preview and download.
+      </span>
     </p>
   </div>
 );
 
-const ProjectsListSkeleton = ({
-  filter,
-  editorEntry,
-}: {
-  filter: ProjectFilter;
-  editorEntry: boolean;
-}) => (
+const ProjectsListSkeleton = ({ filter }: { filter: ProjectFilter }) => (
   <div
     aria-label="Loading projects"
     className="flex flex-col gap-6 px-2 pb-2 pt-0"
   >
     <div className="flex items-center justify-between gap-3">
-      <ProjectsListHeading editorEntry={editorEntry} />
+      <ProjectsListHeading />
       <div className="skeleton-shimmer size-9 shrink-0 rounded-lg sm:w-36" />
     </div>
     {(filter === "all" || filter === "space") && (
@@ -1388,7 +1374,7 @@ const PROJECT_FILTERS: {
   { value: "upload", label: "Uploaded videos", icon: FiUploadCloud },
 ];
 
-const RecordingsLibrary = ({ editorEntry = false }: { editorEntry?: boolean }) => {
+const RecordingsLibrary = () => {
   const navigate = useNavigate();
   // Kept in the URL so the choice survives opening a project and coming back.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1430,7 +1416,7 @@ const RecordingsLibrary = ({ editorEntry = false }: { editorEntry?: boolean }) =
     PROJECT_FILTERS.find((item) => item.value === filter)?.label ?? "";
 
   if (isLoading || areScreenRecordingsLoading)
-    return <ProjectsListSkeleton filter={filter} editorEntry={editorEntry} />;
+    return <ProjectsListSkeleton filter={filter} />;
 
   const hasNoRecordings =
     spacesWithRecordings.length === 0 && screenRecs.length === 0;
@@ -1440,7 +1426,7 @@ const RecordingsLibrary = ({ editorEntry = false }: { editorEntry?: boolean }) =
       {/* Title and filter share one line on phones too: short copy and an
           icon-only filter button below sm. */}
       <div className="flex items-center justify-between gap-3">
-        <ProjectsListHeading editorEntry={editorEntry} />
+        <ProjectsListHeading />
         {/* Always shown, even before the first recording. */}
         <div className="flex shrink-0 items-center gap-2">
           <Link

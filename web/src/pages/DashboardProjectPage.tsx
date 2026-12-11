@@ -10,7 +10,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 
-const DashboardProjectPage = ({ editorEntry = false }: { editorEntry?: boolean }) => {
+const DashboardProjectPage = () => {
   const { spaceId, screenSessionId } = useParams<{
     spaceId?: string;
     screenSessionId?: string;
@@ -41,13 +41,13 @@ const DashboardProjectPage = ({ editorEntry = false }: { editorEntry?: boolean }
 
   return (
     <>
-      <PageTitle title={editorEntry ? "Editor" : "Projects"} />
+      <PageTitle title="Projects" />
       {screenSessionId ? (
         <ScreenProjectDetail sessionId={screenSessionId} />
       ) : spaceId ? (
         <ProjectDetail spaceId={spaceId} />
       ) : (
-        <RecordingsLibrary editorEntry={editorEntry} />
+        <RecordingsLibrary />
       )}
     </>
   );
