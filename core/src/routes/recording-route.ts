@@ -16,6 +16,7 @@ import {
 	stopSessionController,
 	unshareSpaceSessionController,
 } from "../controllers/recording-controller";
+import { getCaptureHealthController } from "../controllers/recording-health-controller.ts";
 import {
 	createScreenCommentController,
 	createScreenRecordingController,
@@ -190,6 +191,11 @@ router.post(
 );
 
 // RecordingSession Routes
+router.post(
+	"/space/:spaceId/session/:sessionId/capture-health",
+	authMiddleware,
+	getCaptureHealthController,
+);
 router.post("/session/start", authMiddleware, startSessionController);
 router.post(
 	"/session/:sessionId/share",

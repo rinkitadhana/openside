@@ -1600,6 +1600,7 @@ const LiveKitControls = ({
     // take has uploaded everything it recorded.
     const { uploaded, total } = recording.takeChunks;
     const showUpload = total > 0 && !hidePausedUpload;
+    const waitingForUpload = !recording.isPaused && uploaded === 0;
 
     return (
       <div
@@ -1607,7 +1608,7 @@ const LiveKitControls = ({
         title={recording.isPaused ? "Recording paused" : undefined}
       >
         <span className="relative flex size-2.5">
-          {recording.isPaused ? (
+          {recording.isPaused || waitingForUpload ? (
             <span className="relative inline-flex size-2.5 rounded-full bg-amber-400" />
           ) : (
             <>
@@ -1628,6 +1629,11 @@ const LiveKitControls = ({
         >
           {formatRecordingDuration(recording.recordingDurationMs)}
         </span>
+        {(recording.isAudioStarting || waitingForUpload) && (
+          <span role="status" className="text-xs text-fg-muted">
+            {recording.isAudioStarting ? "Starting audio…" : "Waiting for first upload…"}
+          </span>
+        )}
         {showUpload && (
           <>
             <span className="mx-0.5 h-5 w-px bg-foreground/20" />

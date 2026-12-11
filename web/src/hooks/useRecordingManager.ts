@@ -45,7 +45,10 @@ import useLocalRecording, {
   type RecordingMetadata,
 } from "./useLocalRecording";
 import useChunkUploader from "./useChunkUploader";
-import usePcmCapture, { type PcmChunkMeta } from "./usePcmCapture";
+import usePcmCapture, {
+  type PcmCaptureState,
+  type PcmChunkMeta,
+} from "./usePcmCapture";
 import {
   useStartRecordingSession,
   useStopRecordingSession,
@@ -143,6 +146,8 @@ interface UseRecordingManagerOptions {
 }
 
 interface UseRecordingManagerReturn {
+  pcmCaptureState: PcmCaptureState;
+  resumePcmFromGesture: () => void;
   recordingState: RecordingState;
   isRecording: boolean;
   /** The take is paused for everyone (recordingState stays "recording"). */
@@ -199,6 +204,7 @@ interface PendingChunk {
   sampleRate?: number;
   bitDepth?: number;
   channelCount?: number;
+  pcmRecoveryId?: number;
 }
 
 /** One local track's path to the server. Chunks are numbered locally from 0;
@@ -430,6 +436,7 @@ export default function useRecordingManager(
     total: 0,
     routedKeys: new Set<string>(),
     uploadedKeys: new Set<string>(),
+    pcmRecoveryChunks: new Map<string, number>(),
   });
   const [takeChunks, setTakeChunks] = useState<TakeChunkCounts>({
     total: 0,
@@ -439,12 +446,18 @@ export default function useRecordingManager(
     const take = takeChunksRef.current;
     setTakeChunks({ total: take.total, uploaded: take.uploadedKeys.size });
   }, []);
+  const confirmPcmRecoveryRef = useRef<((id: number) => void) | null>(null);
   const onChunkUploaded = useCallback(
     (info: { participantRecordingId: string; sequenceNumber: number }) => {
       const key = `${info.participantRecordingId}:${info.sequenceNumber}`;
       const take = takeChunksRef.current;
       if (!take.routedKeys.has(key) || take.uploadedKeys.has(key)) return;
       take.uploadedKeys.add(key);
+      const recoveryId = take.pcmRecoveryChunks.get(key);
+      if (recoveryId !== undefined) {
+        take.pcmRecoveryChunks.delete(key);
+        confirmPcmRecoveryRef.current?.(recoveryId);
+      }
       publishTakeChunks();
     },
     [publishTakeChunks],
@@ -530,9 +543,11 @@ export default function useRecordingManager(
       if (!route.recordingId) return;
       const take = takeChunksRef.current;
       if (route.sessionId === take.sessionId) {
-        take.routedKeys.add(
-          `${route.recordingId}:${route.baseSequence + chunk.sequenceNumber}`,
-        );
+        const key = `${route.recordingId}:${route.baseSequence + chunk.sequenceNumber}`;
+        take.routedKeys.add(key);
+        if (chunk.pcmRecoveryId !== undefined) {
+          take.pcmRecoveryChunks.set(key, chunk.pcmRecoveryId);
+        }
       }
       void uploaderRef.current.enqueue({
         spaceId: spaceIdRef.current,
@@ -742,6 +757,7 @@ export default function useRecordingManager(
         sampleRate: meta.sampleRate,
         bitDepth: meta.bitDepth,
         channelCount: meta.channelCount,
+        pcmRecoveryId: meta.recoveryId,
       });
     },
     onError: (err) => {
@@ -750,6 +766,10 @@ export default function useRecordingManager(
   });
   const pcmRef = useRef(pcmCapture);
   pcmRef.current = pcmCapture;
+  const confirmPcmRecovery = pcmCapture.confirmRecovery;
+  useEffect(() => {
+    confirmPcmRecoveryRef.current = confirmPcmRecovery;
+  }, [confirmPcmRecovery]);
 
   const localRecording = useLocalRecording({
     onCombinedChunkReady: (chunk: LocalChunk) =>
@@ -1049,6 +1069,7 @@ export default function useRecordingManager(
           total: 0,
           routedKeys: new Set(),
           uploadedKeys: new Set(),
+          pcmRecoveryChunks: new Map(),
         };
         publishTakeChunks();
         screenKeyRef.current = null;
@@ -1824,6 +1845,8 @@ export default function useRecordingManager(
   }, [recordingState, isHost, sessionId]);
 
   return {
+    pcmCaptureState: pcmCapture.captureState,
+    resumePcmFromGesture: pcmCapture.resumeFromGesture,
     recordingState,
     isRecording: recordingState === "recording",
     isPaused: optimisticPaused ?? isPaused,
