@@ -6,11 +6,14 @@ import {
   Download,
   Link2,
   Monitor,
+  Pause,
   Scissors,
+  ScrollText,
   Share2,
   Video,
 } from "lucide-react";
 import { BsFillRecordCircleFill, BsFillTelephoneFill } from "react-icons/bs";
+import { FaTwitch, FaYoutube } from "react-icons/fa";
 import { FiUploadCloud, FiVideo } from "react-icons/fi";
 import { LuScreenShare } from "react-icons/lu";
 import { RiMicLine } from "react-icons/ri";
@@ -933,6 +936,194 @@ export const TranscriptDemo = () => {
   );
 };
 
+const STREAM_DESTINATIONS = [
+  { name: "YouTube", icon: FaYoutube, color: "text-red-500" },
+  { name: "Twitch", icon: FaTwitch, color: "text-violet-400" },
+] as const;
+
+// Auto-playing demo for the livestream card: the host's Space goes live,
+// each destination connects in turn, and the viewer count ticks up.
+export const LivestreamDemo = () => {
+  const [step, setStep] = useState(0); // 0 idle, 1 YouTube live, 2 both live
+  const [viewers, setViewers] = useState(0);
+
+  useEffect(() => {
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const run = () => {
+      setStep(0);
+      setViewers(0);
+      timers = [
+        setTimeout(() => setStep(1), 900),
+        setTimeout(() => setStep(2), 1700),
+        setTimeout(run, 6500),
+      ];
+    };
+    run();
+    return () => timers.forEach(clearTimeout);
+  }, []);
+
+  useEffect(() => {
+    if (step === 0) return;
+    const timer = setInterval(
+      () => setViewers((v) => v + Math.ceil(Math.random() * 9)),
+      220,
+    );
+    return () => clearInterval(timer);
+  }, [step]);
+
+  const live = step > 0;
+
+  return (
+    <div className="flex w-full max-w-[23rem] flex-col gap-2">
+      {/* Space preview */}
+      <div className="relative overflow-hidden rounded-xl border border-border bg-background p-2 shadow-[0_10px_34px_rgba(0,0,0,0.14)]">
+        <div className="flex gap-1.5">
+          {[
+            { name: "Alex", src: "https://randomuser.me/api/portraits/men/32.jpg" },
+            { name: "Maya", src: "https://randomuser.me/api/portraits/women/44.jpg" },
+          ].map((p) => (
+            <div
+              key={p.name}
+              className="relative aspect-video flex-1 overflow-hidden rounded-md bg-(--landing-chip)"
+            >
+              <img
+                src={p.src}
+                alt=""
+                loading="lazy"
+                className="size-full object-cover"
+              />
+              <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 py-0.5 text-[0.55rem] font-medium text-white">
+                {p.name}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="absolute top-3 left-3 flex items-center gap-1.5">
+          <motion.span
+            animate={{ opacity: live ? 1 : 0.5 }}
+            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.6rem] font-bold text-white ${
+              live ? "bg-red-600" : "bg-black/60"
+            }`}
+          >
+            <span className="size-1.5 rounded-full bg-white" />
+            {live ? "LIVE" : "OFFLINE"}
+          </motion.span>
+          {live && (
+            <span className="rounded bg-black/60 px-1.5 py-0.5 text-[0.6rem] font-medium tabular-nums text-white">
+              {viewers.toLocaleString()} watching
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Destinations */}
+      <div className="rounded-xl border border-border bg-background p-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)]">
+        {STREAM_DESTINATIONS.map((d, i) => {
+          const Icon = d.icon;
+          const isLive = step > i;
+          return (
+            <div
+              key={d.name}
+              className="flex items-center gap-2 rounded-md px-2 py-1.5"
+            >
+              <Icon className={`size-4 ${d.color}`} />
+              <span className="text-xs font-medium text-foreground">
+                {d.name}
+              </span>
+              <span
+                className={`ml-auto flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6rem] font-semibold transition-colors ${
+                  isLive
+                    ? "bg-emerald-500/15 text-emerald-500"
+                    : "bg-(--landing-chip) text-foreground/45"
+                }`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${
+                    isLive ? "bg-emerald-500" : "bg-foreground/30"
+                  }`}
+                />
+                {isLive ? "Live" : live ? "Connecting…" : "Ready"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+const PROMPTER_SCRIPT = [
+  "Hey everyone, welcome back.",
+  "Today we're walking through",
+  "everything new in the launch.",
+  "First, the brand new editor.",
+  "Then live streaming to YouTube",
+  "and Twitch, right from a Space.",
+  "Let's jump straight in.",
+];
+
+// Auto-playing demo for the teleprompter card: the script scrolls past a
+// reading line, with the host's camera tile and speed controls alongside.
+export const TeleprompterDemo = () => {
+  const LINE = 22; // px per script line
+  return (
+    <div className="w-full max-w-[23rem] overflow-hidden rounded-xl border border-border bg-background shadow-[0_10px_34px_rgba(0,0,0,0.14)]">
+      <div className="flex items-center gap-2 border-b border-(--landing-line) px-2.5 py-1.5">
+        <ScrollText className="size-3 text-foreground/50" />
+        <span className="text-[0.65rem] font-semibold text-foreground">
+          Teleprompter
+        </span>
+        <span className="ml-auto flex items-center gap-1">
+          <span className="rounded bg-(--landing-chip) px-1.5 py-0.5 text-[0.6rem] font-semibold text-foreground/60">
+            Aa
+          </span>
+          <span className="rounded bg-(--landing-chip) px-1.5 py-0.5 text-[0.6rem] font-semibold tabular-nums text-foreground/60">
+            1.2×
+          </span>
+          <span className="flex size-5 items-center justify-center rounded bg-(--landing-brand-text) text-background">
+            <Pause className="size-2.5 fill-current" />
+          </span>
+        </span>
+      </div>
+
+      <div className="relative h-[8.25rem] overflow-hidden px-4">
+        {/* Reading line */}
+        <div
+          className="absolute inset-x-2 rounded-md bg-(--landing-brand-text)/12"
+          style={{ top: LINE * 2.5 - 2, height: LINE + 4 }}
+        />
+        <motion.div
+          className="relative text-center"
+          style={{ paddingTop: LINE * 2.5 }}
+          animate={{ y: [0, -LINE * PROMPTER_SCRIPT.length] }}
+          transition={{ duration: 9, ease: "linear", repeat: Infinity }}
+        >
+          {[...PROMPTER_SCRIPT, ...PROMPTER_SCRIPT].map((line, i) => (
+            <p
+              key={i}
+              className="text-[0.8rem] font-semibold text-foreground/85"
+              style={{ height: LINE, lineHeight: `${LINE}px` }}
+            >
+              {line}
+            </p>
+          ))}
+        </motion.div>
+        {/* Fade top and bottom */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-background to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-background to-transparent" />
+
+        {/* Host camera */}
+        <img
+          src="https://randomuser.me/api/portraits/men/32.jpg"
+          alt=""
+          loading="lazy"
+          className="absolute right-2 bottom-2 size-10 rounded-lg object-cover ring-1 ring-border"
+        />
+      </div>
+    </div>
+  );
+};
+
 export const featureDemos: Record<string, ComponentType> = {
   "High-quality local recording": LocalRecordingDemo,
   "Tracks, downloads, and backup": TrackDownloadDemo,
@@ -940,4 +1131,6 @@ export const featureDemos: Record<string, ComponentType> = {
   "Share links and comments": CommentsDemo,
   "Video editor": EditorDemo,
   "AI transcripts and captions": TranscriptDemo,
+  "Livestream to YouTube and Twitch": LivestreamDemo,
+  Teleprompter: TeleprompterDemo,
 };
