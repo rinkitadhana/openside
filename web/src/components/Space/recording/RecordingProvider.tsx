@@ -35,6 +35,7 @@ import { useGetMe } from "@/hooks/useUserQuery";
 import type { RecordingSessionStatus } from "@/types/recordingTypes";
 import CountdownOverlay from "./CountdownOverlay";
 import PcmRecoveryPrompt from "./PcmRecoveryPrompt";
+import { HostRecordingWarnings, useReportAudioRecovery } from "./RecordingHealthAlerts";
 
 /** Another participant's post-stop upload, as last reported over the socket. */
 export interface ParticipantUpload {
@@ -507,7 +508,11 @@ const RecordingProvider = ({
     showAudioStatus &&
     (manager.pcmCaptureState === "needs-start" ||
       manager.pcmCaptureState === "needs-resume");
-  const isAudioStarting = showAudioStatus && manager.pcmCaptureState === "starting";
+  const isAudioStarting =
+    showAudioStatus &&
+    (manager.pcmCaptureState === "starting" || manager.pcmCaptureState === "resuming");
+
+  useReportAudioRecovery(manager.sessionId, showAudioStatus ? manager.pcmCaptureState : "idle");
 
   const value = useMemo<RecordingContextValue>(
     () => ({
@@ -568,6 +573,9 @@ const RecordingProvider = ({
   return (
     <RecordingContext.Provider value={value}>
       {children}
+      {canControl && recordingState === "recording" && !manager.isPaused && manager.sessionId && (
+        <HostRecordingWarnings sessionId={manager.sessionId} />
+      )}
       {needsAudioTap && (
         <PcmRecoveryPrompt
           key={manager.sessionId}

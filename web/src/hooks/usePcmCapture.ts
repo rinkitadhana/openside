@@ -47,6 +47,8 @@ export type PcmCaptureState =
   | "starting"
   | "needs-start"
   | "needs-resume"
+  | "resuming"
+  | "recovering"
   | "capturing";
 
 export interface PcmChunkMeta {
@@ -57,6 +59,7 @@ export interface PcmChunkMeta {
   sampleRate: number;
   bitDepth: number;
   channelCount: number;
+  recoveryId?: number;
 }
 
 interface UsePcmCaptureOptions {
@@ -88,6 +91,7 @@ interface PcmCaptureStartOptions extends PcmSource {
 interface UsePcmCaptureReturn {
   captureState: PcmCaptureState;
   resumeFromGesture: () => void;
+  confirmRecovery: (recoveryId: number) => void;
   /** Open a dedicated mic stream and begin capturing the requested PCM master. */
   start: (options?: PcmCaptureStartOptions) => Promise<void>;
   /** Flush the final partial chunk, tear down the graph, and close the context. */
@@ -148,6 +152,8 @@ export default function usePcmCapture({
   const mutedRef = useRef(false);
   const startAttemptRef = useRef(0);
   const hasCapturedRef = useRef(false);
+  const recoveryCounterRef = useRef(0);
+  const pendingRecoveryRef = useRef<number | null>(null);
   const captureStateRef = useRef<PcmCaptureState>("idle");
   const [captureState, setCaptureState] = useState<PcmCaptureState>("idle");
 
@@ -166,6 +172,12 @@ export default function usePcmCapture({
         publishCaptureState(hasCapturedRef.current ? "needs-resume" : "needs-start");
       }
     });
+  }, [publishCaptureState]);
+
+  const confirmRecovery = useCallback((id: number) => {
+    if (pendingRecoveryRef.current !== id || captureStateRef.current !== "recovering") return;
+    pendingRecoveryRef.current = null;
+    publishCaptureState("capturing");
   }, [publishCaptureState]);
 
   // Accumulated Float32 frames pending flush.
@@ -233,6 +245,7 @@ export default function usePcmCapture({
       sampleRate,
       bitDepth: 24,
       channelCount: 1,
+      recoveryId: pendingRecoveryRef.current ?? undefined,
     });
     seqRef.current += 1;
   }, []);
@@ -340,6 +353,7 @@ export default function usePcmCapture({
       const attempt = ++startAttemptRef.current;
       runningRef.current = true;
       hasCapturedRef.current = false;
+      pendingRecoveryRef.current = null;
       publishCaptureState("starting");
 
       try {
@@ -373,13 +387,17 @@ export default function usePcmCapture({
 
         const syncContextState = () => {
           if (ctxRef.current !== ctx || ctx.state === "closed") return;
-          publishCaptureState(
-            ctx.state === "running"
-              ? "starting"
-              : hasCapturedRef.current
-                ? "needs-resume"
-                : "needs-start",
-          );
+          if (ctx.state === "running") {
+            publishCaptureState(pendingRecoveryRef.current === null ? "starting" : "resuming");
+            return;
+          }
+          const blockedState = hasCapturedRef.current ? "needs-resume" : "needs-start";
+          if (captureStateRef.current === blockedState && pendingRecoveryRef.current !== null) return;
+          // Route the pre-interruption tail with the old recovery id. Only a
+          // chunk captured after this interruption can confirm its recovery.
+          flushAll();
+          pendingRecoveryRef.current = ++recoveryCounterRef.current;
+          publishCaptureState(blockedState);
         };
         ctx.onstatechange = syncContextState;
         syncContextState();
@@ -415,7 +433,7 @@ export default function usePcmCapture({
           const ch = event.data as Float32Array;
           if (ch.length === 0) return;
           hasCapturedRef.current = true;
-          publishCaptureState("capturing");
+          publishCaptureState(pendingRecoveryRef.current === null ? "capturing" : "recovering");
           const now = clockRef.current();
           framesRef.current.push(ch);
           pendingSamplesRef.current += ch.length;
@@ -475,6 +493,7 @@ export default function usePcmCapture({
     [
       connectStream,
       flush,
+      flushAll,
       onError,
       openStream,
       publishCaptureState,
@@ -554,6 +573,7 @@ export default function usePcmCapture({
   return {
     captureState,
     resumeFromGesture,
+    confirmRecovery,
     start,
     stop,
     switchDevice,
