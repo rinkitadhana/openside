@@ -370,6 +370,27 @@ export const testimonials = [
     quote: "Using it \nTonight live pod shooting\nLet's see how it goes",
     url: "https://x.com/maheshn_dev/status/2121966850573840597",
   },
+  {
+    name: "Saïd Aitmbarek",
+    handle: "SaidAitmbarek",
+    avatar: "/img/testimonials/SaidAitmbarek.jpg",
+    quote: "dope, starred and cloning🔥",
+    url: "https://x.com/SaidAitmbarek/status/2122078975078146058",
+  },
+  {
+    name: "visitor",
+    handle: "whysooharsh",
+    avatar: "/img/testimonials/whysooharsh.jpg",
+    quote: "been a while waiting for this one 😁😁",
+    url: "https://x.com/whysooharsh/status/2121658165595132397",
+  },
+  {
+    name: "Anshu",
+    handle: "101xanshu",
+    avatar: "/img/testimonials/101xanshu.jpg",
+    quote: "great product 🔥",
+    url: "https://x.com/101xanshu/status/2121633287131324858",
+  },
 ];
 
 export const sponsorUrl = "https://github.com/sponsors/rinkitadhana";
