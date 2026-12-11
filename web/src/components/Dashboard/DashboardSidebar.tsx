@@ -57,8 +57,7 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
   // Top-ups extend Pro's monthly allowance, so only Pro sees the button.
   const canTopUp = usage?.plan === "pro";
   const topUp = usage?.top_up ?? 0;
-  // Free (demo) users only - pro and self-host already have everything.
-  const showUpgrade = usage?.plan === "demo";
+  const showUpgrade = !!usage && !usage.subscribed;
   // Metered plans only - self-host has no limit to show.
   const credit =
     usage && usage.limit !== null && usage.limit > 0

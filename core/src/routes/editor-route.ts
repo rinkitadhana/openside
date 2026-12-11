@@ -1,5 +1,6 @@
 import express from "express";
 import {
+	authorizeEditorContext,
 	createClipController,
 	createEditorAssetController,
 	createExportController,
@@ -14,11 +15,21 @@ import {
 	startTranscriptController,
 } from "../controllers/editor-controller";
 import { authMiddleware } from "../middlewares/auth-middleware";
+import { listActiveReviewLinks } from "../services/edit-review-service.ts";
 import brandPresetRouter from "./brand-preset-route.ts";
 import { ownerEditReviewRouter } from "./edit-review-route";
 
 const router = express.Router();
 
+router.get("/:sessionId/review-links", authMiddleware, async (req, res) => {
+	res.set("Cache-Control", "no-store");
+	const context = await authorizeEditorContext(req, res, "manage-review-links");
+	if (!context) return;
+	res.json({
+		success: true,
+		data: await listActiveReviewLinks(context.sessionId),
+	});
+});
 router.use("/:sessionId/edits/:editId", ownerEditReviewRouter);
 router.use("/:sessionId/brand-presets", brandPresetRouter);
 router.get("/:sessionId", authMiddleware, getEditorProjectController);

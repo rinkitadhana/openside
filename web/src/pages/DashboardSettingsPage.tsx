@@ -834,7 +834,8 @@ const SelfHostSection = () => {
         <h2 className="text-base font-semibold text-foreground">Self-host</h2>
         <p className="mt-0.5 text-sm text-fg-muted">
           Run calls and recordings on your own LiveKit and Cloudflare R2.
-          Unlimited, with a one-time license - your keys, your bill.
+          Unlimited recording with a one-time license - your keys, your bill.
+          Editing, uploads, guest requests and livestreaming require Pro.
         </p>
       </div>
 

@@ -81,7 +81,7 @@ const UploadVideoButton = ({
               ? "Upload video (Pro)"
               : "Upload video"
         }
-        title={locked ? "Uploading videos is on Pro and self-host" : undefined}
+        title={locked ? "Uploading videos requires Pro" : undefined}
         className={cn(
           "relative flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-md text-sm font-medium transition-opacity hover:opacity-80",
           alwaysShowLabel ? "px-3" : "w-9 sm:w-auto sm:px-3",

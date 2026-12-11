@@ -234,7 +234,7 @@ export async function startScreenUploadController(
 			res.status(403).json({
 				success: false,
 				data: { code: "UPLOAD_REQUIRES_PRO" },
-				message: "Uploading videos is on Pro and self-host. Upgrade to upload!",
+				message: "Uploading videos requires Pro.",
 			});
 			return;
 		}

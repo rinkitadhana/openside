@@ -10,6 +10,7 @@ import {
 import PricingModal from "@/components/Dashboard/PricingModal";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import EditReviewPanel from "@/components/Editor/EditReviewPanel";
+import ManageExistingReviewLinks from "@/components/Editor/ManageExistingReviewLinks";
 import EditorCanvas from "@/components/Editor/EditorCanvas";
 import EditorPanels from "@/components/Editor/EditorPanels";
 import EditorTimeline from "@/components/Editor/EditorTimeline";
@@ -479,8 +480,7 @@ const Editor = ({
   );
 };
 
-/** Free plan: the editor is Pro and self-host only. */
-const EditorUpgrade = () => {
+const EditorUpgrade = ({ sessionId }: { sessionId: string }) => {
   const [pricingOpen, setPricingOpen] = useState(false);
   return (
     <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-background px-4 text-center">
@@ -492,8 +492,8 @@ const EditorUpgrade = () => {
           The editor is on Pro
         </h1>
         <p className="max-w-sm text-sm text-fg-muted">
-          Cut, lay out and export your recordings in the browser with Pro, or
-          on your own keys with the one-time self-host plan.
+          Cut, lay out and export your recordings in the browser with Pro,
+          including when recording on your own infrastructure.
         </p>
       </div>
       <div className="flex items-center gap-2">
@@ -511,6 +511,7 @@ const EditorUpgrade = () => {
           Back to projects
         </Link>
       </div>
+      <ManageExistingReviewLinks sessionId={sessionId} />
       <PricingModal open={pricingOpen} onClose={() => setPricingOpen(false)} />
     </div>
   );
@@ -540,8 +541,8 @@ const EditorPage = () => {
         response?: { data?: { message?: string; data?: { code?: string } } };
       } | null
     )?.response?.data;
-    if (response?.data?.code === "EDITOR_REQUIRES_PRO") {
-      return <EditorUpgrade />;
+    if (sessionId && response?.data?.code === "EDITOR_REQUIRES_PRO") {
+      return <EditorUpgrade sessionId={sessionId} />;
     }
     const message =
       response?.message ??

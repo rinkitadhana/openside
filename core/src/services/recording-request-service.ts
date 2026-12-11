@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { prisma } from "../db/index.ts";
+import { hasActiveSubscription } from "./entitlements-service.ts";
 import {
 	UploadTooLargeError,
 	deleteScreenRecordingSession,
@@ -68,6 +69,12 @@ export async function createRecordingRequest(
 	ownerId: string,
 	input: { title: unknown; prompt: unknown },
 ) {
+	if (!(await hasActiveSubscription(ownerId))) {
+		throw new RecordingRequestError(
+			403,
+			"Creating recording requests requires Pro.",
+		);
+	}
 	return prisma.recordingRequest.create({
 		data: {
 			ownerId,

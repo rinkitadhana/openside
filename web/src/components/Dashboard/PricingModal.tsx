@@ -67,7 +67,7 @@ const plans: {
     originalPrice: "$39.99",
     badge: "One-time",
     discount: "62% off",
-    description: "Pay once, then record unlimited on your own LiveKit and R2 keys.",
+    description: "Pay once, record unlimited on your own LiveKit and R2. Add Pro for editing and livestreams.",
     features: [
       "Up to 4K recording",
       "48kHz audio",
@@ -76,12 +76,6 @@ const plans: {
       "Unlimited retention",
       "No watermark",
       "Cloud backup",
-      "Upload videos",
-      "Video editor",
-      "AI transcripts and captions",
-      "Livestream to YouTube and Twitch",
-      "Brand presets",
-      "Teleprompter",
     ],
   },
 ];
@@ -93,6 +87,8 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   const checkout = useCreateCheckout();
   const currentPlan = usage?.plan ?? "demo";
   const licensed = usage?.self_host_licensed ?? false;
+  const isCurrentPlan = (planId: Usage["plan"]) =>
+    planId === "pro" ? usage?.subscribed === true : planId === currentPlan;
 
   useEffect(() => {
     if (!open) return;
@@ -122,7 +118,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   };
 
   const ctaLabel = (planId: Usage["plan"]) => {
-    if (planId === currentPlan) return "Current plan";
+    if (isCurrentPlan(planId)) return "Current plan";
     if (planId === "pro")
       return checkout.isPending && checkout.variables === "pro"
         ? "Starting..."
@@ -173,7 +169,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
 
         <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
           {plans.map((plan) => {
-            const isCurrent = plan.id === currentPlan;
+            const isCurrent = isCurrentPlan(plan.id);
             const disabled =
               isCurrent ||
               plan.id === "demo" ||

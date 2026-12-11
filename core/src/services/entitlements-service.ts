@@ -12,7 +12,8 @@
  *              (Settings). No limits, no watermark, never metered. Derived:
  *              licensed user with an enabled, validated SelfHostConfig (the
  *              switch can only be turned on while licensed; a refund turns
- *              it off).
+ *              it off). Paid tools (editor, uploads, livestream, requests)
+ *              still require an active Pro entitlement.
  *  - PRO       $15/mo on our keys. 20 hrs/month hard cap, 4K, 48kHz,
  *              multitrack, no watermark, cloud backup opt-in per session,
  *              30-day retention.
@@ -54,6 +55,8 @@ export interface Entitlements {
 	maxParticipants: number | null;
 	/** The in-browser editor and its server-rendered exports. */
 	editor: boolean;
+	/** Start a new livestream. Existing streams can always be stopped by the host. */
+	livestream: boolean;
 }
 
 // DO NOT relax the PRO cap, the backup-off default, or the 30-day retention -
@@ -99,13 +102,15 @@ function isProActive(user: UserForEntitlements): boolean {
  * platform (their paid plan, or DEMO). Omitted/null = the user's current
  * self-host switch.
  */
-function buildEntitlements(
+export function buildEntitlements(
 	user: UserForEntitlements,
 	selfHosted?: boolean | null,
 ): Entitlements {
 	const selfHost =
 		selfHosted ??
 		(!!user.selfHostConfig?.enabled && !!user.selfHostConfig.lastValidatedAt);
+
+	const paid = isProActive(user);
 
 	if (selfHost) {
 		return {
@@ -119,15 +124,16 @@ function buildEntitlements(
 			maxFps: 60,
 			maxAudioSampleRate: 48000,
 			multitrack: true,
-			videoUpload: true,
-			maxUploadBytes: SELFHOST_MAX_UPLOAD_BYTES,
+			videoUpload: paid,
+			maxUploadBytes: paid ? SELFHOST_MAX_UPLOAD_BYTES : 0,
 			retentionHours: null,
 			maxParticipants: null,
-			editor: true,
+			editor: paid,
+			livestream: paid,
 		};
 	}
 
-	if (isProActive(user)) {
+	if (paid) {
 		return {
 			plan: "pro",
 			metered: true,
@@ -144,6 +150,7 @@ function buildEntitlements(
 			retentionHours: PRO_RETENTION_HOURS,
 			maxParticipants: PRO_MAX_PARTICIPANTS,
 			editor: true,
+			livestream: true,
 		};
 	}
 
@@ -164,6 +171,7 @@ function buildEntitlements(
 		maxParticipants: DEMO_MAX_PARTICIPANTS,
 		// Exports render on our workers; free plans don't get the editor.
 		editor: false,
+		livestream: false,
 	};
 }
 
@@ -268,7 +276,7 @@ export async function sessionNeedsWatermark(owner: {
 
 /**
  * Whether a take may be opened in the editor: the space host's plan on the
- * infra the take ran on (Pro, or self-host keys). Fails closed.
+ * infra the take ran on, with an active Pro entitlement. Fails closed.
  */
 export async function sessionEditorAllowed(owner: {
 	spaceId: string | null;
