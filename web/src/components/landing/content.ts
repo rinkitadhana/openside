@@ -121,9 +121,9 @@ export const useCases = [
 
 export const faqs = [
   {
-    question: "Is Openside free to use?",
+    question: "How much does Openside cost?",
     answer:
-      "You can try it for free with the Demo plan. For more, choose Pro at $8.99 a month on our infrastructure, or the Self-host plan: a one-time $14.99 that unlocks unlimited recording on your own LiveKit and Cloudflare R2 keys.",
+      "There are three plans. Demo lets you try it with limits. Pro is $8.99 a month and runs on our infrastructure. Self-host is a one-time $14.99 that unlocks unlimited recording on your own LiveKit and Cloudflare R2 keys.",
   },
   {
     question: "How does Openside work?",
@@ -136,14 +136,19 @@ export const faqs = [
       "Openside records each person's audio and video in their browser, rather than relying on a compressed live stream. A brief connection drop will not lower the quality of footage already captured; it uploads when the connection returns.",
   },
   {
-    question: "Will I get separate tracks for every participant?",
+    question: "Can I edit my recordings?",
     answer:
-      "Yes. Multi-person recordings include separate audio and video tracks for each participant, alongside a mixed recording for quick review and sharing.",
+      "Yes, on Pro and Self-host. The browser editor lets you cut and trim each track, edit from the transcript, add text, music, logos, and captions, then export to MP4, MP3, or WAV.",
+  },
+  {
+    question: "Can I livestream while I record?",
+    answer:
+      "Yes. Go live from your Space to YouTube and Twitch, while every participant is still recorded locally in full quality.",
   },
   {
     question: "Can I download and share my recordings?",
     answer:
-      "Yes. Download video as MP4 or WebM and audio as MP3 or WAV. You can also create a share link so viewers can watch the recording in their browser, then disable or replace that link whenever you need to.",
+      "Yes. Download video as MP4 or WebM and audio as MP3 or WAV, with a separate track for every participant. You can also share a link so people can watch and comment, then disable or replace it whenever you need to.",
   },
 ];
 
