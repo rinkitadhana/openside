@@ -11,7 +11,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { IoBugOutline } from "react-icons/io5";
-import { Link, useLocation } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,6 +39,7 @@ const navLinks = [
   { icon: House, name: "Home", to: "/dashboard/home" },
   { icon: FolderClosed, name: "Projects", to: "/dashboard/project" },
   { icon: CalendarDays, name: "Calendar", to: "/dashboard/calendar" },
+  { icon: Clapperboard, name: "Editor", to: "/dashboard/editor" },
 ];
 
 interface DashboardSidebarProps {
@@ -48,7 +49,6 @@ interface DashboardSidebarProps {
 }
 
 const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
-  const { pathname } = useLocation();
   const { data: user, isLoading } = useGetMe();
   const { logout } = useAuth();
   const { data: usage } = useUsage();
@@ -97,38 +97,21 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
       </div>
 
       <nav className="flex flex-1 flex-col gap-1">
-        {navLinks.map(({ icon: Icon, name, to }) => {
-          const isActive = pathname === to;
-
-          return (
-            <Link
-              key={to}
-              to={to}
-              title={name}
-              onClick={onNavigate}
-              className={navLinkClass(isActive)}
-            >
-              <span className="flex w-[42px] shrink-0 items-center justify-center">
-                <Icon size={18} />
-              </span>
-              <span className="min-w-0 flex-1 truncate pr-3">{name}</span>
-            </Link>
-          );
-        })}
-        {/* Not built yet: shown so people know it's coming, but not a link. */}
-        <div
-          aria-disabled="true"
-          title="Editor · Coming soon"
-          className="flex h-10 cursor-not-allowed items-center overflow-hidden rounded-md text-sm font-medium text-fg-subtle"
-        >
-          <span className="flex w-[42px] shrink-0 items-center justify-center">
-            <Clapperboard size={18} />
-          </span>
-          <span className="min-w-0 flex-1 truncate">Editor</span>
-          <span className="mr-2 shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[0.65rem] font-semibold text-fg-muted">
-            Coming soon
-          </span>
-        </div>
+        {navLinks.map(({ icon: Icon, name, to }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={to !== "/dashboard/editor"}
+            title={name}
+            onClick={onNavigate}
+            className={({ isActive }) => navLinkClass(isActive)}
+          >
+            <span className="flex w-[42px] shrink-0 items-center justify-center">
+              <Icon size={18} />
+            </span>
+            <span className="min-w-0 flex-1 truncate pr-3">{name}</span>
+          </NavLink>
+        ))}
       </nav>
 
       <div className="flex flex-col gap-1">

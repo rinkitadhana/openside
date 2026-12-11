@@ -134,6 +134,16 @@ const App = () => {
         }
       />
       <Route
+        path="/dashboard/editor"
+        element={
+          <ProtectedRoute>
+            <DashboardWrapper>
+              <DashboardProjectPage editorEntry />
+            </DashboardWrapper>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/dashboard/editor/:sessionId"
         element={
           <ProtectedRoute>
