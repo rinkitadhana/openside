@@ -1142,6 +1142,7 @@ type SessionAccess =
 export async function checkEditorAccess(
 	sessionId: string,
 	userId: string,
+	access: "edit" | "manage-review-links" = "edit",
 ): Promise<SessionAccess> {
 	const session = await prisma.recordingSession.findUnique({
 		where: { id: sessionId },
@@ -1160,6 +1161,7 @@ export async function checkEditorAccess(
 		return { ok: false, reason: "FORBIDDEN" };
 	}
 	if (
+		access === "edit" &&
 		!(await sessionEditorAllowed({
 			spaceId: session.spaceId,
 			userId: session.userId,

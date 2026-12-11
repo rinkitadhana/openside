@@ -172,7 +172,7 @@ export default function RecordingRequestsPage() {
   const canUpload = entitlements?.videoUpload;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (title.trim() && prompt.trim() && canUpload !== false)
+    if (title.trim() && prompt.trim() && canUpload === true)
       create.mutate({ title, prompt });
   }
 
@@ -225,13 +225,13 @@ export default function RecordingRequestsPage() {
           </label>
           {canUpload === false && (
             <p className="text-sm text-fg-muted">
-              Video submissions are available on Pro and self-hosted plans.
+              Creating recording requests requires Pro, including on your own infrastructure.
             </p>
           )}
           <button
             type="submit"
             disabled={
-              canUpload === false ||
+              canUpload !== true ||
               !title.trim() ||
               !prompt.trim() ||
               create.isPending

@@ -49,7 +49,9 @@ const plans: {
       "No watermark",
       "Cloud backup",
       "Upload videos",
-      "Video editor",
+      "Video editor and exports",
+      "Guest recording requests",
+      "YouTube and Twitch livestreaming",
     ],
     featured: true,
   },
@@ -57,7 +59,7 @@ const plans: {
     id: "selfhost",
     name: "Self-host",
     price: "Free",
-    description: "Unlimited when you run it on your own LiveKit and R2 keys.",
+    description: "Unlimited recording on your own LiveKit and R2. Add Pro for paid tools.",
     features: [
       "Up to 4K recording",
       "48kHz audio",
@@ -66,8 +68,6 @@ const plans: {
       "Unlimited retention",
       "No watermark",
       "Cloud backup",
-      "Upload videos",
-      "Video editor",
     ],
   },
 ];
@@ -78,6 +78,8 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   const { data: usage } = useUsage();
   const checkout = useCreateCheckout();
   const currentPlan = usage?.plan ?? "demo";
+  const isCurrentPlan = (planId: Usage["plan"]) =>
+    planId === "pro" ? usage?.subscribed === true : planId === currentPlan;
 
   useEffect(() => {
     if (!open) return;
@@ -107,7 +109,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   };
 
   const ctaLabel = (planId: Usage["plan"]) => {
-    if (planId === currentPlan) return "Current plan";
+    if (isCurrentPlan(planId)) return "Current plan";
     if (planId === "pro")
       return checkout.isPending ? "Starting..." : "Upgrade to Pro";
     if (planId === "selfhost") return "Set up self-host";
@@ -151,7 +153,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
 
         <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
           {plans.map((plan) => {
-            const isCurrent = plan.id === currentPlan;
+            const isCurrent = isCurrentPlan(plan.id);
             const disabled =
               isCurrent ||
               plan.id === "demo" ||

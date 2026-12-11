@@ -112,7 +112,7 @@ export const faqs = [
   {
     question: "Is Openside free to use?",
     answer:
-      "Openside is open source and free to self-host. Bring your own LiveKit and Cloudflare R2 storage and pay only for the infrastructure you use; managed demo and paid plans are also available.",
+      "Openside is open source. On the hosted app, you can record for free with your own LiveKit and Cloudflare R2. Editing, video uploads, guest requests, and livestreaming require Pro on either infrastructure.",
   },
   {
     question: "How does Openside work?",
@@ -227,6 +227,9 @@ export const pricingPlans = [
       "Cloud backup",
       "Screen recorder",
       "Upload videos with share links",
+      "Video editor and exports",
+      "Guest recording requests",
+      "YouTube and Twitch livestreaming",
     ],
     cta: "Start with Pro",
     featured: true,
@@ -236,7 +239,7 @@ export const pricingPlans = [
     price: "Free",
     priceSuffix: "",
     description:
-      "Unlimited and free when you run it on your own LiveKit and R2 keys.",
+      "Unlimited recording on your own LiveKit and R2. Add Pro for paid tools.",
     features: [
       "Up to 4K recording",
       "48kHz audio",
@@ -247,7 +250,6 @@ export const pricingPlans = [
       "Separate participant tracks",
       "Cloud backup",
       "Screen recorder",
-      "Upload videos with share links",
     ],
     cta: "Get started",
     featured: false,

@@ -21,7 +21,22 @@ function fail(res: Response, status: number, message: string): void {
 	res.status(status).json({ success: false, data: null, message });
 }
 
-ownerEditReviewRouter.use(authMiddleware, async (req, res, next) => {
+ownerEditReviewRouter.use(authMiddleware);
+ownerEditReviewRouter.delete("/reviews/:exportId", async (req, res) => {
+	res.set("Cache-Control", "no-store");
+	if (!(await authorizeEditorContext(req, res, "manage-review-links"))) return;
+	const { sessionId, editId, exportId } = req.params as {
+		sessionId: string;
+		editId: string;
+		exportId: string;
+	};
+	if (!(await revokeEditReview(sessionId, editId, exportId))) {
+		return fail(res, 404, "Review link not found.");
+	}
+	res.status(204).end();
+});
+
+ownerEditReviewRouter.use(async (req, res, next) => {
 	res.set("Cache-Control", "no-store");
 	if (await authorizeEditorContext(req, res)) next();
 });
@@ -89,18 +104,6 @@ ownerEditReviewRouter.post("/reviews/:exportId", async (req, res) => {
 	const review = await publishEditReview(sessionId, editId, exportId);
 	if (!review) return fail(res, 404, "Ready export not found.");
 	res.json({ success: true, data: review });
-});
-
-ownerEditReviewRouter.delete("/reviews/:exportId", async (req, res) => {
-	const { sessionId, editId, exportId } = req.params as {
-		sessionId: string;
-		editId: string;
-		exportId: string;
-	};
-	if (!(await revokeEditReview(sessionId, editId, exportId))) {
-		return fail(res, 404, "Review link not found.");
-	}
-	res.status(204).end();
 });
 
 publicEditReviewRouter.use((_req, res, next) => {

@@ -23,7 +23,7 @@
 
 - **Studio-quality recording** - crisp video up to 4K with clear, high-quality audio
 - **Multi-track, per-participant output** - each speaker on their own track, ready to edit
-- **Livestreaming** - hosts can send a live Space to one YouTube or Twitch destination
+- **Livestreaming** (Pro) - hosts can send a live Space to one YouTube or Twitch destination
 - **Screen recorder** - standalone screen + camera capture with pause/resume, codec fallback, and the camera composited in a single encode
 - **Crash-safe uploads** - recordings stream up in chunks while you record, with live per-participant upload progress and automatic recovery of stuck takes
 - **Projects & library** - every meeting and screen take in one place, with server-side search from the command menu
@@ -34,7 +34,9 @@
 - **Cheaper than SaaS** - no per-seat fees, pay only for the infra you use
 - **Use it for free** - connect your own LiveKit and storage in settings to unlock unlimited, watermark-free recording at no cost beyond your own usage
 - **Open source & self-hostable** - MIT licensed, no vendor lock-in
-- **Editor** (Pro and self-host) - edit takes in the browser: text-based editing from a transcript, filler-word and pause removal, captions, scenes and layouts (grid, solo, screen share), smart speaker layouts, 16:9 / 1:1 / 9:16, and server-rendered MP4 export
+- **Editor** (Pro on managed or self-hosted infrastructure) - edit takes in the browser: text-based editing from a transcript, filler-word and pause removal, captions, scenes and layouts (grid, solo, screen share), smart speaker layouts, 16:9 / 1:1 / 9:16, and server-rendered MP4 export
+
+On the hosted app, free self-hosting includes recording on your own infrastructure. Editing, video uploads, guest recording requests, and livestreaming require Pro regardless of infrastructure.
 
 ### Livestream a Space
 

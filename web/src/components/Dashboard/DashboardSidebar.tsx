@@ -53,8 +53,7 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
   const { logout } = useAuth();
   const { data: usage } = useUsage();
   const [pricingOpen, setPricingOpen] = useState(false);
-  // Free (demo) users only - pro and self-host already have everything.
-  const showUpgrade = usage?.plan === "demo";
+  const showUpgrade = !!usage && !usage.subscribed;
   // Metered plans only - self-host has no limit to show.
   const credit =
     usage && usage.limit !== null && usage.limit > 0

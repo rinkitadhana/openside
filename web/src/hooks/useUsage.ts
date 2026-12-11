@@ -31,13 +31,14 @@ interface Entitlements {
   maxFps: number;
   maxAudioSampleRate: number;
   multitrack: boolean;
-  /** Upload an existing video as a recording (Pro and self-host). */
+  /** Upload an existing video as a recording (requires Pro on either infrastructure). */
   videoUpload: boolean;
   /** Largest uploadable video in bytes (Pro 2 GB, self-host 5 GB, 0 = none). */
   maxUploadBytes: number;
   retentionHours: number | null;
-  /** The browser editor + exports (Pro and self-host). */
+  /** The browser editor + exports (requires Pro on either infrastructure). */
   editor: boolean;
+  livestream: boolean;
 }
 
 export const useUsage = (enabled = true) =>
