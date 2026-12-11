@@ -286,6 +286,13 @@ export const pricingPlans = [
 // Real posts from people using Openside. Quote them as written.
 export const testimonials = [
   {
+    name: "abhinav (e/acc)",
+    handle: "AbhinavXJ",
+    avatar: "/img/testimonials/AbhinavXJ.jpg",
+    quote: "rip riverside\nW product",
+    url: "https://x.com/AbhinavXJ/status/2121689812868759894",
+  },
+  {
     name: "Alok Pandey",
     handle: "AlokPandey37305",
     avatar: "/img/testimonials/AlokPandey37305.jpg",
@@ -308,13 +315,6 @@ export const testimonials = [
     url: "https://x.com/grimcodes/status/2116067384993935764",
   },
   {
-    name: "Namaste",
-    handle: "NyamaStay",
-    avatar: "/img/testimonials/NyamaStay.jpg",
-    quote: "I starred the repo, I liked, I shared, I bookmarked, I even shared this with my grandma. Please let it be me, because I am tired of Riverside, I am so tired😩",
-    url: "https://x.com/NyamaStay/status/2121673484799471778",
-  },
-  {
     name: "Manish Kumar Shah",
     handle: "manishkumar_dev",
     avatar: "/img/testimonials/manishkumar_dev.jpg",
@@ -329,11 +329,11 @@ export const testimonials = [
     url: "https://x.com/SakshiSugandhi/status/2121636898213073002",
   },
   {
-    name: "Terry Carson",
-    handle: "mrterrycarson",
-    avatar: "/img/testimonials/mrterrycarson.jpg",
-    quote: "That's awesome! Congrats on the launch. That self-hostable option is pretty neat. Vote me in..Thanks",
-    url: "https://x.com/mrterrycarson/status/2121674603055775841",
+    name: "Mahesh Nandigam",
+    handle: "maheshn_dev",
+    avatar: "/img/testimonials/maheshn_dev.jpg",
+    quote: "Using it \nTonight live pod shooting\nLet's see how it goes",
+    url: "https://x.com/maheshn_dev/status/2121966850573840597",
   },
   {
     name: "Ruturaj",
@@ -343,13 +343,6 @@ export const testimonials = [
     url: "https://x.com/rutu_3/status/2121634271823884616",
   },
   {
-    name: "abhinav (e/acc)",
-    handle: "AbhinavXJ",
-    avatar: "/img/testimonials/AbhinavXJ.jpg",
-    quote: "rip riverside\nW product",
-    url: "https://x.com/AbhinavXJ/status/2121689812868759894",
-  },
-  {
     name: "Haster.",
     handle: "Haster18_",
     avatar: "/img/testimonials/Haster18_.jpg",
@@ -357,11 +350,18 @@ export const testimonials = [
     url: "https://x.com/Haster18_/status/2121662628221288767",
   },
   {
-    name: "Mahesh Nandigam",
-    handle: "maheshn_dev",
-    avatar: "/img/testimonials/maheshn_dev.jpg",
-    quote: "Using it \nTonight live pod shooting\nLet's see how it goes",
-    url: "https://x.com/maheshn_dev/status/2121966850573840597",
+    name: "Namaste",
+    handle: "NyamaStay",
+    avatar: "/img/testimonials/NyamaStay.jpg",
+    quote: "I starred the repo, I liked, I shared, I bookmarked, I even shared this with my grandma. Please let it be me, because I am tired of Riverside, I am so tired😩",
+    url: "https://x.com/NyamaStay/status/2121673484799471778",
+  },
+  {
+    name: "Terry Carson",
+    handle: "mrterrycarson",
+    avatar: "/img/testimonials/mrterrycarson.jpg",
+    quote: "That's awesome! Congrats on the launch. That self-hostable option is pretty neat. Vote me in..Thanks",
+    url: "https://x.com/mrterrycarson/status/2121674603055775841",
   },
   {
     name: "Saïd Aitmbarek",

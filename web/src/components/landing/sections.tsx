@@ -86,9 +86,7 @@ export const SectionHeading = ({
   title: string;
   description?: string;
 }) => (
-  <div
-    className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
-  >
+  <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
     <div className="max-w-xl">
       <p className="text-sm font-medium text-foreground/60">{eyebrow}</p>
       <h2 className="font-bricolage mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
@@ -116,9 +114,7 @@ export const Section = ({
 );
 
 export const FeaturesGrid = () => (
-  <div
-    className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2"
-  >
+  <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2">
     {features.map(({ icon: Icon, title, description }) => {
       const Demo = featureDemos[title];
       return (
@@ -238,9 +234,7 @@ const PointsCard = ({
   subtitle: string;
   points: { icon: ElementType; title: string; description: string }[];
 }) => (
-  <div
-    className="rounded-2xl bg-foreground/[0.045] p-6 sm:p-8"
-  >
+  <div className="rounded-2xl bg-foreground/[0.045] p-6 sm:p-8">
     <h3 className="font-bricolage text-lg font-semibold tracking-tight text-foreground">
       {title}
     </h3>
@@ -272,9 +266,7 @@ export const PrivacySection = () => (
       title="Your recordings stay yours."
       description="Two things matter here: keeping your recordings safe, and letting you run the whole thing yourself. Here is how each works."
     />
-    <div
-      className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-2"
-    >
+    <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-2">
       <PointsCard
         title="Your recordings"
         subtitle="From the moment you hit record to the moment you share."
@@ -296,9 +288,7 @@ export const HowItWorksSection = () => (
       title="Recorded locally, not over the internet."
       description="Most tools record the call stream, so quality depends on everyone's connection. Openside records each person locally, so it doesn't."
     />
-    <div
-      className="mt-10 overflow-x-auto"
-    >
+    <div className="mt-10 overflow-x-auto">
       <HowItWorksDiagram />
     </div>
   </Section>
@@ -358,9 +348,7 @@ const SponsorPicker = () => {
   })}`;
 
   return (
-    <div
-      className="mt-12 grid grid-cols-1 gap-8 md:grid-cols-[1fr_minmax(0,22rem)] md:items-start md:gap-12"
-    >
+    <div className="mt-12 grid grid-cols-1 gap-8 md:grid-cols-[1fr_minmax(0,22rem)] md:items-start md:gap-12">
       <div>
         <div className="flex size-11 items-center justify-center rounded-xl bg-(--landing-brand-tint)/45">
           <Heart className="size-5 fill-[#db61a2] text-[#db61a2]" />
@@ -441,43 +429,59 @@ export const TestimonialsSection = () => (
       title="What people are saying."
       description="A few words from around the internet."
     />
-    <div className="mt-10 columns-1 gap-4 sm:columns-2 lg:columns-3">
-      {testimonials.map((t) => (
-        <figure
-          key={t.url}
-          className="mb-4 flex break-inside-avoid flex-col rounded-2xl bg-foreground/[0.045] p-6"
-        >
-          <blockquote className="whitespace-pre-line text-[0.9375rem] leading-7 text-foreground/80">
-            “{t.quote}”
-          </blockquote>
-          <figcaption className="flex items-center gap-3 pt-5">
-            <img
-              src={t.avatar}
-              alt=""
-              loading="lazy"
-              className="size-10 shrink-0 rounded-full bg-white object-cover"
-            />
-            <div className="min-w-0">
-              <p className="font-bricolage truncate text-sm font-semibold text-foreground">
-                {t.name}
-              </p>
-              <p className="truncate text-xs text-foreground/50">
-                @{t.handle}
-              </p>
-            </div>
-            <a
-              href={t.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`View ${t.name}'s post on X`}
-              className="ml-auto flex size-8 items-center justify-center rounded-md text-foreground/50 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-            >
-              <FaXTwitter className="size-4" />
-            </a>
-          </figcaption>
-        </figure>
-      ))}
-    </div>
+    {/* Round-robin columns so the list order reads left to right, top first
+        (CSS columns would fill each column top to bottom instead). */}
+    {(
+      [
+        [1, "flex sm:hidden"],
+        [2, "hidden sm:flex lg:hidden"],
+        [3, "hidden lg:flex"],
+      ] as const
+    ).map(([count, visibility]) => (
+      <div key={count} className={`mt-10 gap-4 ${visibility}`}>
+        {Array.from({ length: count }, (_, col) => (
+          <div key={col} className="flex min-w-0 flex-1 flex-col gap-4">
+            {testimonials
+              .filter((_, i) => i % count === col)
+              .map((t) => (
+                <figure
+                  key={t.url}
+                  className="flex flex-col rounded-2xl bg-foreground/[0.045] p-6"
+                >
+                  <blockquote className="whitespace-pre-line text-[0.9375rem] leading-7 text-foreground/80">
+                    “{t.quote}”
+                  </blockquote>
+                  <figcaption className="flex items-center gap-3 pt-5">
+                    <img
+                      src={t.avatar}
+                      alt=""
+                      loading="lazy"
+                      className="size-10 shrink-0 rounded-full bg-white object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-bricolage truncate text-sm font-semibold text-foreground">
+                        {t.name}
+                      </p>
+                      <p className="truncate text-xs text-foreground/50">
+                        @{t.handle}
+                      </p>
+                    </div>
+                    <a
+                      href={t.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`View ${t.name}'s post on X`}
+                      className="ml-auto flex size-8 items-center justify-center rounded-md text-foreground/50 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                    >
+                      <FaXTwitter className="size-4" />
+                    </a>
+                  </figcaption>
+                </figure>
+              ))}
+          </div>
+        ))}
+      </div>
+    ))}
   </Section>
 );
 
@@ -490,9 +494,7 @@ export const SponsorsSection = () => (
     />
 
     {sponsors.length > 0 ? (
-      <div
-        className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
-      >
+      <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {sponsors.map((sponsor) => (
           <figure
             key={sponsor.name}
@@ -554,9 +556,7 @@ export const SponsorsSection = () => (
         ))}
       </div>
     ) : (
-      <div
-        className="mt-10 flex flex-col items-center rounded-2xl border border-dashed border-foreground/20 px-6 py-14 text-center"
-      >
+      <div className="mt-10 flex flex-col items-center rounded-2xl border border-dashed border-foreground/20 px-6 py-14 text-center">
         <div className="flex size-11 items-center justify-center rounded-xl bg-(--landing-brand-tint)/45">
           <Heart className="size-5 fill-[#db61a2] text-[#db61a2]" />
         </div>
@@ -578,9 +578,7 @@ export const PricingCards = () => {
   const openAuth = useOpenAuth();
 
   return (
-    <div
-      className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3"
-    >
+    <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
       {pricingPlans.map((plan) => (
         <div
           key={plan.name}
@@ -696,9 +694,7 @@ export const FaqSection = ({
           })),
         }}
       />
-      <div
-        className="mx-auto grid max-w-5xl gap-10 md:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] md:gap-16"
-      >
+      <div className="mx-auto grid max-w-5xl gap-10 md:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] md:gap-16">
         <div>
           <p className="text-sm font-medium text-foreground/60">FAQ</p>
           <h2 className="font-bricolage mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
@@ -706,9 +702,7 @@ export const FaqSection = ({
           </h2>
         </div>
 
-        <div
-          className="divide-y divide-border border-y border-border"
-        >
+        <div className="divide-y divide-border border-y border-border">
           {items.map(({ question, answer }, index) => {
             const isOpen = openFaq === index;
             return (
