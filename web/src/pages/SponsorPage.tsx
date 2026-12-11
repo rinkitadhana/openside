@@ -6,8 +6,8 @@ const SponsorPage = () => (
     hero={
       <PageHero
         eyebrow="Sponsor"
-        title="Keep Openside free and open source"
-        description="Openside is built in the open and free to self-host. Sponsoring funds its development and puts your name on the wall."
+        title="Keep Openside open source"
+        description="Openside is built in the open. Sponsoring funds its development and puts your name on the wall."
       />
     }
   >

@@ -123,7 +123,7 @@ export const faqs = [
   {
     question: "Is Openside free to use?",
     answer:
-      "Openside is open source and free to self-host. Bring your own LiveKit and Cloudflare R2 storage and pay only for the infrastructure you use; managed demo and paid plans are also available.",
+      "You can try it for free with the Demo plan. For more, choose Pro at $8.99 a month on our infrastructure, or the Self-host plan: a one-time $14.99 that unlocks unlimited recording on your own LiveKit and Cloudflare R2 keys.",
   },
   {
     question: "How does Openside work?",

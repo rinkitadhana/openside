@@ -88,7 +88,7 @@ const TermsPage = () => (
           "The Demo plan is free and has limits on quality, length, participants, and retention, as shown on our pricing page.",
           "Pro is a paid monthly subscription. Payments are processed by Polar, which acts as the merchant of record and handles taxes, invoices, and refunds.",
           "Subscriptions renew automatically until you cancel. When you cancel, you keep Pro until the end of the current billing period.",
-          "Using your own LiveKit and storage keys is free. You pay those providers directly for the infrastructure you use.",
+          "The Self-host plan is a one-time payment that lets you use your own LiveKit and storage keys. It is not a subscription. You also pay those providers directly for the infrastructure you use. A full refund of the Self-host plan removes access to it.",
           "We may change prices or plan limits. We will give you notice before a price change affects your subscription.",
         ]}
       />

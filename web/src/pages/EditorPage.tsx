@@ -493,7 +493,7 @@ const EditorUpgrade = () => {
         </h1>
         <p className="max-w-sm text-sm text-fg-muted">
           Cut, lay out and export your recordings in the browser with Pro, or
-          for free on your own keys with self-host.
+          on your own keys with the one-time self-host plan.
         </p>
       </div>
       <div className="flex items-center gap-2">

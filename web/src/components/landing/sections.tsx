@@ -368,8 +368,8 @@ const SponsorPicker = () => {
           Support Openside
         </h3>
         <p className="mt-2 max-w-md text-sm leading-6 text-foreground/65">
-          Openside is built in the open and free to self-host. Sponsoring keeps
-          it that way, and puts you up there with everyone else.
+          Openside is built in the open. Sponsoring keeps it moving, and puts
+          you up there with everyone else.
         </p>
       </div>
 
@@ -438,7 +438,7 @@ export const SponsorsSection = () => (
     <SectionHeading
       eyebrow="Sponsors"
       title="Backed by people who love open source."
-      description="Openside stays free to self-host thanks to the people and companies who support its development."
+      description="Openside stays open source thanks to the people and companies who support its development."
     />
 
     {sponsors.length > 0 ? (

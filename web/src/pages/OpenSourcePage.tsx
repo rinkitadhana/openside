@@ -66,7 +66,7 @@ const alternativePoints = [
   "Screen recordings with a camera bubble",
   "Comments and links you can switch off",
   "Downloads as MP4, WebM, MP3, or WAV",
-  "Free self-hosting on your own LiveKit and R2",
+  "Self-hosting on your own LiveKit and R2",
 ];
 
 const Block = ({
@@ -486,8 +486,8 @@ const SupportSection = () => (
       <p
         className="mt-4 max-w-lg text-base leading-7 text-pretty text-foreground/65"
       >
-        Sponsorships fund development and keep self-hosting free. A star on
-        GitHub helps more people find it.
+        Sponsorships fund development and keep Openside open source. A star
+        on GitHub helps more people find it.
       </p>
       <div
         className="mt-8 flex w-full flex-col justify-center gap-3 sm:w-auto sm:flex-row"

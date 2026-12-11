@@ -31,8 +31,8 @@
 - **Calendar & scheduling** - schedule meetings, send calendar invites, and see past recordings and screen takes on a calendar
 - **Shareable recordings** - share any recording from your projects with a link
 - **Export in any format** - download your recordings as MP4, WebM, MP3, or WAV
-- **Cheaper than SaaS** - no per-seat fees, pay only for the infra you use
-- **Use it for free** - connect your own LiveKit and storage in settings to unlock unlimited, watermark-free recording at no cost beyond your own usage
+- **Cheaper than SaaS** - no per-seat fees; self-host for a one-time fee plus the infra you use
+- **Self-host plan** - a one-time $14.99 unlocks unlimited, watermark-free recording on your own LiveKit and storage, connected in settings
 - **Open source & self-hostable** - MIT licensed, no vendor lock-in
 - **Editor** (Pro and self-host) - edit takes in the browser: text-based editing from a transcript, filler-word and pause removal, captions, scenes and layouts (grid, solo, screen share), smart speaker layouts, 16:9 / 1:1 / 9:16, and server-rendered MP4 export
 

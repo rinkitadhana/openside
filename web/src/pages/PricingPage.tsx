@@ -16,7 +16,7 @@ const PLAN_NAMES = ["Demo", "Pro", "Self-host"] as const;
 
 // One row per capability; `true`/`false` render as a check or a dash.
 const comparisonRows: { label: string; values: (ReactNode | boolean)[] }[] = [
-  { label: "Price", values: ["Free", "$8.99/mo", "Free"] },
+  { label: "Price", values: ["Free", "$8.99/mo", "$14.99 one-time"] },
   { label: "Video quality", values: ["720p", "Up to 4K", "Up to 4K"] },
   { label: "Audio quality", values: ["44.1kHz", "48kHz", "48kHz"] },
   {
@@ -55,9 +55,9 @@ const pricingFaqs = [
       "Pro is $8.99 a month and runs on our managed infrastructure. You get up to 4K video, 48kHz audio, 20 hours of recording per month, up to 5 participants, 30-day retention, cloud backup, video uploads with share links and comments, and no watermark.",
   },
   {
-    question: "How is self-hosting free?",
+    question: "How does the Self-host plan work?",
     answer:
-      "When you bring your own LiveKit and Cloudflare R2 keys, calls and recordings run on your infrastructure. There's no Openside fee: you pay those providers directly, and recording time, participants, and retention are unlimited.",
+      "It's a one-time $14.99 payment, not a subscription. Once you own it, bring your own LiveKit and Cloudflare R2 keys and calls and recordings run on your infrastructure. You pay those providers directly, and recording time, participants, and retention are unlimited.",
   },
   {
     question: "Can I cancel anytime?",
@@ -98,8 +98,8 @@ const PricingPage = () => (
     hero={
       <PageHero
         eyebrow="Pricing"
-        title="Start free, go Pro, or self-host for nothing"
-        description="Try Openside with no setup, let us run the infrastructure for $8.99 a month, or bring your own keys and record without limits."
+        title="Start free, go Pro, or self-host for a one-time fee"
+        description="Try Openside with no setup, let us run the infrastructure for $8.99 a month, or pay $14.99 once to bring your own keys and record without limits."
       />
     }
   >
