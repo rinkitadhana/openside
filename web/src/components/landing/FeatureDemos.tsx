@@ -777,7 +777,17 @@ export const TranscriptDemo = () => {
     <div className="flex w-full max-w-[23rem] flex-col gap-2">
       {/* Video with live caption */}
       <div className="relative flex aspect-[16/7] items-end justify-center overflow-hidden rounded-xl border border-border bg-background p-2.5 shadow-[0_10px_34px_rgba(0,0,0,0.14)]">
-        <span className="rounded-md bg-black/75 px-2 py-1 text-center text-[0.7rem] font-semibold text-white">
+        <video
+          src="/video/landing/transcript-sample.mp4"
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          className="absolute inset-0 size-full object-cover"
+        />
+        <span className="relative rounded-md bg-black/75 px-2 py-1 text-center text-[0.7rem] font-semibold text-white">
           {caption}
         </span>
       </div>
