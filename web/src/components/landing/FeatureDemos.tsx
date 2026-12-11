@@ -6,6 +6,7 @@ import {
   Download,
   Link2,
   Monitor,
+  Scissors,
   Share2,
   Video,
 } from "lucide-react";
@@ -662,66 +663,152 @@ export const CommentsDemo = () => {
 
 // The live demo shown under each feature card, keyed by the feature's title.
 // Timeline clips per track, as fractions of the timeline width. The middle
-// audio clip is the "cut" one: it collapses away while the playhead sweeps.
+// clip of each speaker is the "cut" one: it fades away while the playhead sweeps.
 const EDITOR_TRACKS = [
-  { label: "Alex", clips: [[0, 0.34], [0.42, 0.7], [0.74, 1]] },
-  { label: "Maya", clips: [[0, 0.22], [0.3, 0.62], [0.68, 1]] },
-  { label: "Music", clips: [[0, 1]] },
+  {
+    label: "Alex",
+    avatar: "https://randomuser.me/api/portraits/men/32.jpg",
+    clips: [[0, 0.34], [0.42, 0.7], [0.74, 1]],
+  },
+  {
+    label: "Maya",
+    avatar: "https://randomuser.me/api/portraits/women/44.jpg",
+    clips: [[0, 0.22], [0.3, 0.62], [0.68, 1]],
+  },
+  { label: "Music", avatar: null, clips: [[0, 1]] },
 ] as const;
 
-// Auto-playing demo for the "Video editor" card: a mini editor with a preview,
-// a playhead sweeping a multi-track timeline, and a cut that closes its gap.
+// Pseudo-random but stable bar heights for the clip waveforms.
+const WAVE = Array.from(
+  { length: 48 },
+  (_, i) => 30 + Math.abs(Math.sin(i * 1.7) * 55 + Math.sin(i * 0.6) * 15),
+);
+
+const Waveform = ({ className }: { className: string }) => (
+  <div className="absolute inset-x-1 inset-y-0.5 flex items-center gap-[1.5px] overflow-hidden">
+    {WAVE.map((h, i) => (
+      <span
+        key={i}
+        className={`w-[1.5px] shrink-0 rounded-full ${className}`}
+        style={{ height: `${Math.min(h, 100)}%` }}
+      />
+    ))}
+  </div>
+);
+
+// Auto-playing demo for the "Video editor" card: a mini editor with a toolbar,
+// speaker previews, a ruler, and a playhead sweeping a multi-track timeline
+// while a cut fades in and out.
 export const EditorDemo = () => {
   const [cut, setCut] = useState(false);
+  const [seconds, setSeconds] = useState(0);
 
   useEffect(() => {
-    const timer = setInterval(() => setCut((c) => !c), 2400);
-    return () => clearInterval(timer);
+    const cutTimer = setInterval(() => setCut((c) => !c), 2400);
+    const clock = setInterval(() => setSeconds((t) => (t + 1) % 48), 100);
+    return () => {
+      clearInterval(cutTimer);
+      clearInterval(clock);
+    };
   }, []);
+
+  const timecode = `00:${String(12 + Math.floor(seconds / 4)).padStart(2, "0")}`;
 
   return (
     <div className="w-full max-w-[23rem] overflow-hidden rounded-xl border border-border bg-background shadow-[0_10px_34px_rgba(0,0,0,0.14)]">
-      {/* Preview */}
+      {/* Toolbar */}
+      <div className="flex items-center gap-2 border-b border-(--landing-line) px-2.5 py-1.5">
+        <Scissors className="size-3 text-foreground/50" />
+        <span className="truncate text-[0.65rem] font-semibold text-foreground">
+          Episode 12 · Launch week
+        </span>
+        <span className="ml-auto font-mono text-[0.6rem] tabular-nums text-foreground/45">
+          {timecode} / 00:24
+        </span>
+        <span className="rounded-md bg-(--landing-brand-text) px-1.5 py-0.5 text-[0.6rem] font-semibold text-background">
+          Export
+        </span>
+      </div>
+
+      {/* Speaker previews */}
       <div className="flex gap-1.5 p-2">
-        {["A", "M"].map((initial) => (
+        {EDITOR_TRACKS.slice(0, 2).map((track, i) => (
           <div
-            key={initial}
-            className="flex aspect-video flex-1 items-center justify-center rounded-md bg-(--landing-chip)"
+            key={track.label}
+            className="relative aspect-video flex-1 overflow-hidden rounded-md bg-(--landing-chip)"
           >
-            <span className="flex size-6 items-center justify-center rounded-full bg-foreground/10 text-[0.65rem] font-semibold text-foreground/70">
-              {initial}
+            <img
+              src={track.avatar ?? ""}
+              alt=""
+              loading="lazy"
+              className="size-full object-cover"
+            />
+            <span className="absolute bottom-1 left-1 flex items-center gap-1 rounded bg-black/60 px-1 py-0.5 text-[0.55rem] font-medium text-white">
+              {i === 0 && (
+                <span className="size-1.5 rounded-full bg-emerald-400" />
+              )}
+              {track.label}
             </span>
           </div>
         ))}
       </div>
 
       {/* Timeline */}
-      <div className="relative border-t border-(--landing-line) px-2 py-2">
+      <div className="relative border-t border-(--landing-line) px-2 pt-1 pb-2">
+        {/* Ruler */}
+        <div className="ml-[3.25rem] flex justify-between pb-1 font-mono text-[0.5rem] text-foreground/35">
+          {["0:00", "0:06", "0:12", "0:18", "0:24"].map((t) => (
+            <span key={t}>{t}</span>
+          ))}
+        </div>
+
         <div className="space-y-1.5">
           {EDITOR_TRACKS.map((track, t) => (
-            <div key={track.label} className="flex items-center gap-2">
-              <span className="w-9 shrink-0 text-[0.6rem] font-medium text-foreground/45">
-                {track.label}
+            <div key={track.label} className="flex items-center gap-1.5">
+              <span className="flex w-[2.875rem] shrink-0 items-center gap-1">
+                {track.avatar ? (
+                  <img
+                    src={track.avatar}
+                    alt=""
+                    loading="lazy"
+                    className="size-3.5 rounded-full object-cover"
+                  />
+                ) : (
+                  <AudioLines className="size-3.5 text-emerald-500" />
+                )}
+                <span className="truncate text-[0.55rem] font-medium text-foreground/55">
+                  {track.label}
+                </span>
               </span>
-              <div className="relative h-4 flex-1">
+              <div className="relative h-5 flex-1">
                 {track.clips.map(([start, end], c) => {
                   const isCut = t < 2 && c === 1;
                   return (
                     <motion.div
                       key={`${start}-${end}`}
-                      className={`absolute top-0 h-full rounded-[4px] ${
+                      className={`absolute top-0 h-full overflow-hidden rounded-[4px] ${
                         t === 2
-                          ? "bg-emerald-500/35"
-                          : "bg-(--landing-brand-text)/45"
+                          ? "bg-emerald-500/25"
+                          : "bg-(--landing-brand-text)/30"
                       }`}
-                      animate={{
+                      style={{
                         left: `${start * 100}%`,
                         width: `${(end - start) * 100}%`,
+                      }}
+                      animate={{
                         opacity: isCut && cut ? 0.15 : 1,
                         scaleY: isCut && cut ? 0.6 : 1,
                       }}
                       transition={{ duration: 0.45, ease: EASE }}
-                    />
+                    >
+                      <Waveform
+                        className={
+                          t === 2
+                            ? "bg-emerald-400/70"
+                            : "bg-(--landing-brand-text)/80"
+                        }
+                      />
+                    </motion.div>
                   );
                 })}
               </div>
@@ -731,9 +818,9 @@ export const EditorDemo = () => {
 
         {/* Playhead */}
         <motion.div
-          className="pointer-events-none absolute top-1 bottom-1 w-px bg-red-500"
-          initial={{ left: "15%" }}
-          animate={{ left: ["15%", "96%"] }}
+          className="pointer-events-none absolute top-5 bottom-1 w-px bg-red-500"
+          initial={{ left: "18%" }}
+          animate={{ left: ["18%", "96%"] }}
           transition={{ duration: 4.8, ease: "linear", repeat: Infinity }}
         >
           <span className="absolute -top-1 -left-[3px] size-[7px] rounded-full bg-red-500" />
@@ -744,8 +831,16 @@ export const EditorDemo = () => {
 };
 
 const TRANSCRIPT_LINES = [
-  { speaker: "Alex", text: "Welcome back to the show, today we're talking launches." },
-  { speaker: "Maya", text: "Thanks for having me, I've been excited all week." },
+  {
+    speaker: "Alex",
+    avatar: "https://randomuser.me/api/portraits/men/32.jpg",
+    text: "Welcome back to the show, today we're talking launches.",
+  },
+  {
+    speaker: "Maya",
+    avatar: "https://randomuser.me/api/portraits/women/44.jpg",
+    text: "Thanks for having me, I've been excited all week.",
+  },
 ];
 
 // Auto-playing demo for the "AI transcripts and captions" card: words light up
@@ -777,16 +872,24 @@ export const TranscriptDemo = () => {
     <div className="flex w-full max-w-[23rem] flex-col gap-2">
       {/* Video with live caption */}
       <div className="relative flex aspect-[16/7] items-end justify-center overflow-hidden rounded-xl border border-border bg-background p-2.5 shadow-[0_10px_34px_rgba(0,0,0,0.14)]">
-        <video
-          src="/video/landing/transcript-sample.mp4"
-          autoPlay
-          muted
-          loop
-          playsInline
-          preload="metadata"
-          aria-hidden="true"
-          className="absolute inset-0 size-full object-cover"
-        />
+        {/* Active speaker's tile, swapping as the transcript moves on. */}
+        <div className="absolute inset-0 flex items-center justify-center bg-(--landing-chip)">
+          {TRANSCRIPT_LINES.map((line, l) => (
+            <motion.img
+              key={line.speaker}
+              src={line.avatar}
+              alt=""
+              loading="lazy"
+              animate={{ opacity: currentLine === l ? 1 : 0 }}
+              transition={{ duration: 0.35, ease: EASE }}
+              className="absolute size-16 rounded-full object-cover ring-2 ring-(--landing-brand-text)/60"
+            />
+          ))}
+        </div>
+        <span className="absolute top-2 left-2 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[0.6rem] font-medium text-white">
+          <span className="size-1.5 rounded-full bg-emerald-400" />
+          {TRANSCRIPT_LINES[currentLine].speaker}
+        </span>
         <span className="relative rounded-md bg-black/75 px-2 py-1 text-center text-[0.7rem] font-semibold text-white">
           {caption}
         </span>
@@ -796,7 +899,13 @@ export const TranscriptDemo = () => {
       <div className="rounded-xl border border-border bg-background p-2.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)]">
         {TRANSCRIPT_LINES.map((line, l) => (
           <div key={line.speaker} className={l > 0 ? "mt-2" : ""}>
-            <p className="text-[0.65rem] font-semibold text-(--landing-brand-text)">
+            <p className="flex items-center gap-1.5 text-[0.65rem] font-semibold text-(--landing-brand-text)">
+              <img
+                src={line.avatar}
+                alt=""
+                loading="lazy"
+                className="size-4 rounded-full object-cover"
+              />
               {line.speaker}
             </p>
             <p className="mt-0.5 text-[0.7rem] leading-snug">
