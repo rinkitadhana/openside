@@ -437,9 +437,9 @@ const SponsorPicker = () => {
 export const TestimonialsSection = () => (
   <Section id="testimonials">
     <SectionHeading
-      eyebrow="Testimonials"
+      eyebrow="From the timeline"
       title="What people are saying."
-      description="Straight from the people recording with Openside."
+      description="A few words from around the internet."
     />
     <div className="mt-10 columns-1 gap-4 sm:columns-2 lg:columns-3">
       {testimonials.map((t) => (
