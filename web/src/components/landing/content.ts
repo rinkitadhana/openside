@@ -3,6 +3,7 @@
 import {
   Briefcase,
   Bug,
+  Captions,
   Code2,
   EyeOff,
   Headphones,
@@ -17,6 +18,7 @@ import {
   Presentation,
   Server,
   Share2,
+  Scissors,
   ShieldCheck,
   UploadCloud,
   Users,
@@ -46,6 +48,18 @@ export const features = [
     title: "Share links and comments",
     description:
       "Send each recording with its own link. People can leave comments on it, and you can disable or replace that link any time you want.",
+  },
+  {
+    icon: Scissors,
+    title: "Video editor",
+    description:
+      "Edit right in the browser. Cut, trim, and rearrange each track, add text, music, and logos, then export to MP4, MP3, or WAV.",
+  },
+  {
+    icon: Captions,
+    title: "AI transcripts and captions",
+    description:
+      "Every recording gets an accurate transcript. Edit by text, fix words once, and burn styled captions into your export.",
   },
 ];
 
@@ -240,7 +254,8 @@ export const pricingPlans = [
     price: "$14.99",
     originalPrice: "$39.99",
     badge: "One-time",
-    priceSuffix: "one-time",
+    discount: "62% off",
+    priceSuffix: "",
     description:
       "Pay once, then record unlimited on your own LiveKit and R2 keys.",
     features: [

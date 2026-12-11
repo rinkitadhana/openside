@@ -17,6 +17,7 @@ const plans: {
   price: string;
   originalPrice?: string;
   badge?: string;
+  discount?: string;
   priceSuffix?: string;
   description: string;
   features: string[];
@@ -64,7 +65,7 @@ const plans: {
     price: "$14.99",
     originalPrice: "$39.99",
     badge: "One-time",
-    priceSuffix: "one-time",
+    discount: "62% off",
     description: "Pay once, then record unlimited on your own LiveKit and R2 keys.",
     features: [
       "Up to 4K recording",
@@ -214,6 +215,11 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
                   {plan.priceSuffix && (
                     <span className="text-sm text-fg-subtle">
                       {plan.priceSuffix}
+                    </span>
+                  )}
+                  {plan.discount && (
+                    <span className="ml-1.5 self-center rounded-full bg-success/15 px-2 py-0.5 text-xs font-semibold text-success">
+                      {plan.discount}
                     </span>
                   )}
                 </div>

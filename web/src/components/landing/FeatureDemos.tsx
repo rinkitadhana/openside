@@ -661,9 +661,164 @@ export const CommentsDemo = () => {
 };
 
 // The live demo shown under each feature card, keyed by the feature's title.
+// Timeline clips per track, as fractions of the timeline width. The middle
+// audio clip is the "cut" one: it collapses away while the playhead sweeps.
+const EDITOR_TRACKS = [
+  { label: "Alex", clips: [[0, 0.34], [0.42, 0.7], [0.74, 1]] },
+  { label: "Maya", clips: [[0, 0.22], [0.3, 0.62], [0.68, 1]] },
+  { label: "Music", clips: [[0, 1]] },
+] as const;
+
+// Auto-playing demo for the "Video editor" card: a mini editor with a preview,
+// a playhead sweeping a multi-track timeline, and a cut that closes its gap.
+export const EditorDemo = () => {
+  const [cut, setCut] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => setCut((c) => !c), 2400);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="w-full max-w-[23rem] overflow-hidden rounded-xl border border-border bg-background shadow-[0_10px_34px_rgba(0,0,0,0.14)]">
+      {/* Preview */}
+      <div className="flex gap-1.5 p-2">
+        {["A", "M"].map((initial) => (
+          <div
+            key={initial}
+            className="flex aspect-video flex-1 items-center justify-center rounded-md bg-(--landing-chip)"
+          >
+            <span className="flex size-6 items-center justify-center rounded-full bg-foreground/10 text-[0.65rem] font-semibold text-foreground/70">
+              {initial}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* Timeline */}
+      <div className="relative border-t border-(--landing-line) px-2 py-2">
+        <div className="space-y-1.5">
+          {EDITOR_TRACKS.map((track, t) => (
+            <div key={track.label} className="flex items-center gap-2">
+              <span className="w-9 shrink-0 text-[0.6rem] font-medium text-foreground/45">
+                {track.label}
+              </span>
+              <div className="relative h-4 flex-1">
+                {track.clips.map(([start, end], c) => {
+                  const isCut = t < 2 && c === 1;
+                  return (
+                    <motion.div
+                      key={`${start}-${end}`}
+                      className={`absolute top-0 h-full rounded-[4px] ${
+                        t === 2
+                          ? "bg-emerald-500/35"
+                          : "bg-(--landing-brand-text)/45"
+                      }`}
+                      animate={{
+                        left: `${start * 100}%`,
+                        width: `${(end - start) * 100}%`,
+                        opacity: isCut && cut ? 0.15 : 1,
+                        scaleY: isCut && cut ? 0.6 : 1,
+                      }}
+                      transition={{ duration: 0.45, ease: EASE }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Playhead */}
+        <motion.div
+          className="pointer-events-none absolute top-1 bottom-1 w-px bg-red-500"
+          initial={{ left: "15%" }}
+          animate={{ left: ["15%", "96%"] }}
+          transition={{ duration: 4.8, ease: "linear", repeat: Infinity }}
+        >
+          <span className="absolute -top-1 -left-[3px] size-[7px] rounded-full bg-red-500" />
+        </motion.div>
+      </div>
+    </div>
+  );
+};
+
+const TRANSCRIPT_LINES = [
+  { speaker: "Alex", text: "Welcome back to the show, today we're talking launches." },
+  { speaker: "Maya", text: "Thanks for having me, I've been excited all week." },
+];
+
+// Auto-playing demo for the "AI transcripts and captions" card: words light up
+// as they're spoken while the same words show as a caption on the video.
+export const TranscriptDemo = () => {
+  const words = TRANSCRIPT_LINES.flatMap((line, l) =>
+    line.text.split(" ").map((word) => ({ word, line: l })),
+  );
+  const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(
+      () => setIndex((i) => (i + 1) % (words.length + 4)),
+      260,
+    );
+    return () => clearInterval(timer);
+  }, [words.length]);
+
+  const current = Math.min(index, words.length - 1);
+  const currentLine = words[current].line;
+  const caption = words
+    .map((w, i) => ({ ...w, i }))
+    .filter((w) => w.line === currentLine && w.i <= current)
+    .slice(-6)
+    .map((w) => w.word)
+    .join(" ");
+
+  return (
+    <div className="flex w-full max-w-[23rem] flex-col gap-2">
+      {/* Video with live caption */}
+      <div className="relative flex aspect-[16/7] items-end justify-center overflow-hidden rounded-xl border border-border bg-background p-2.5 shadow-[0_10px_34px_rgba(0,0,0,0.14)]">
+        <span className="rounded-md bg-black/75 px-2 py-1 text-center text-[0.7rem] font-semibold text-white">
+          {caption}
+        </span>
+      </div>
+
+      {/* Transcript */}
+      <div className="rounded-xl border border-border bg-background p-2.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)]">
+        {TRANSCRIPT_LINES.map((line, l) => (
+          <div key={line.speaker} className={l > 0 ? "mt-2" : ""}>
+            <p className="text-[0.65rem] font-semibold text-(--landing-brand-text)">
+              {line.speaker}
+            </p>
+            <p className="mt-0.5 text-[0.7rem] leading-snug">
+              {words.map((w, i) =>
+                w.line === l ? (
+                  <span
+                    key={i}
+                    className={`transition-colors duration-200 ${
+                      i === current
+                        ? "rounded-sm bg-(--landing-brand-text)/25 text-foreground"
+                        : i < current
+                          ? "text-foreground/80"
+                          : "text-foreground/35"
+                    }`}
+                  >
+                    {w.word}{" "}
+                  </span>
+                ) : null,
+              )}
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 export const featureDemos: Record<string, ComponentType> = {
   "High-quality local recording": LocalRecordingDemo,
   "Tracks, downloads, and backup": TrackDownloadDemo,
   "Screen recorder": ScreenRecorderDemo,
   "Share links and comments": CommentsDemo,
+  "Video editor": EditorDemo,
+  "AI transcripts and captions": TranscriptDemo,
 };

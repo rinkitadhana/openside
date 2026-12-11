@@ -558,6 +558,11 @@ export const PricingCards = () => {
                 {plan.priceSuffix}
               </span>
             )}
+            {"discount" in plan && plan.discount && (
+              <span className="ml-1.5 self-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-500">
+                {plan.discount}
+              </span>
+            )}
           </div>
 
           <p className="mt-3 text-sm leading-6 text-foreground/65">
