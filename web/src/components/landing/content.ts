@@ -286,12 +286,89 @@ export const pricingPlans = [
 // Real posts from people using Openside. Quote them as written.
 export const testimonials = [
   {
+    name: "Alok Pandey",
+    handle: "AlokPandey37305",
+    avatar: "/img/testimonials/AlokPandey37305.jpg",
+    quote: "Okay, video quality already feels better then loom honestly",
+    url: "https://x.com/AlokPandey37305/status/2121673233812639771",
+  },
+  {
     name: "momo",
     handle: "random_noob33",
     avatar: "/img/testimonials/random_noob33.jpg",
     quote:
       "This is soo good. Gonna use this for all my online meets now🔥🔥 great product",
     url: "https://x.com/random_noob33/status/2131325248264085958",
+  },
+  {
+    name: "grim",
+    handle: "grimcodes",
+    avatar: "/img/testimonials/grimcodes.jpg",
+    quote: "damn dude! this is a super useful product\n\ncongrats on the launch and thank you for shipping it 🤝",
+    url: "https://x.com/grimcodes/status/2116067384993935764",
+  },
+  {
+    name: "Namaste",
+    handle: "NyamaStay",
+    avatar: "/img/testimonials/NyamaStay.jpg",
+    quote: "I starred the repo, I liked, I shared, I bookmarked, I even shared this with my grandma. Please let it be me, because I am tired of Riverside, I am so tired😩",
+    url: "https://x.com/NyamaStay/status/2121673484799471778",
+  },
+  {
+    name: "Manish Kumar Shah",
+    handle: "manishkumar_dev",
+    avatar: "/img/testimonials/manishkumar_dev.jpg",
+    quote: "Such a useful tool for creators. Great launch!",
+    url: "https://x.com/manishkumar_dev/status/2121657019241463874",
+  },
+  {
+    name: "Sripathi Teja",
+    handle: "sripathiteja4",
+    avatar: "/img/testimonials/sripathiteja4.jpg",
+    quote: "This solves a real problem!",
+    url: "https://x.com/sripathiteja4/status/2121638753181823481",
+  },
+  {
+    name: "Sakshi Sugandhi",
+    handle: "SakshiSugandhi",
+    avatar: "/img/testimonials/SakshiSugandhi.jpg",
+    quote: "This could save people a lot of money",
+    url: "https://x.com/SakshiSugandhi/status/2121636898213073002",
+  },
+  {
+    name: "Terry Carson",
+    handle: "mrterrycarson",
+    avatar: "/img/testimonials/mrterrycarson.jpg",
+    quote: "That's awesome! Congrats on the launch. That self-hostable option is pretty neat. Vote me in..Thanks",
+    url: "https://x.com/mrterrycarson/status/2121674603055775841",
+  },
+  {
+    name: "Ruturaj",
+    handle: "rutu_3",
+    avatar: "/img/testimonials/rutu_3.jpg",
+    quote: "Recording game has been changed bro",
+    url: "https://x.com/rutu_3/status/2121634271823884616",
+  },
+  {
+    name: "abhinav (e/acc)",
+    handle: "AbhinavXJ",
+    avatar: "/img/testimonials/AbhinavXJ.jpg",
+    quote: "rip riverside\nW product",
+    url: "https://x.com/AbhinavXJ/status/2121689812868759894",
+  },
+  {
+    name: "Haster.",
+    handle: "Haster18_",
+    avatar: "/img/testimonials/Haster18_.jpg",
+    quote: "This could be amazing and saving lost of money",
+    url: "https://x.com/Haster18_/status/2121662628221288767",
+  },
+  {
+    name: "Mahesh Nandigam",
+    handle: "maheshn_dev",
+    avatar: "/img/testimonials/maheshn_dev.jpg",
+    quote: "Using it \nTonight live pod shooting\nLet's see how it goes",
+    url: "https://x.com/maheshn_dev/status/2121966850573840597",
   },
 ];
 

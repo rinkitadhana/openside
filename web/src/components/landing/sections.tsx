@@ -441,16 +441,16 @@ export const TestimonialsSection = () => (
       title="What people are saying."
       description="Straight from the people recording with Openside."
     />
-    <div className="mt-10 flex flex-wrap justify-center gap-6">
+    <div className="mt-10 columns-1 gap-4 sm:columns-2 lg:columns-3">
       {testimonials.map((t) => (
         <figure
           key={t.url}
-          className="flex w-full flex-col rounded-2xl bg-foreground/[0.045] p-6 sm:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1rem)]"
+          className="mb-4 flex break-inside-avoid flex-col rounded-2xl bg-foreground/[0.045] p-6"
         >
-          <blockquote className="text-[0.9375rem] leading-7 text-foreground/80">
+          <blockquote className="whitespace-pre-line text-[0.9375rem] leading-7 text-foreground/80">
             “{t.quote}”
           </blockquote>
-          <figcaption className="mt-auto flex items-center gap-3 pt-6">
+          <figcaption className="flex items-center gap-3 pt-5">
             <img
               src={t.avatar}
               alt=""
