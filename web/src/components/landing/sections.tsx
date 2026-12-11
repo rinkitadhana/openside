@@ -422,11 +422,11 @@ const SponsorPicker = () => {
   );
 };
 
-// Column top offsets (px) that stagger the grid; keep in sync with the classes.
+// Starting height of each column for the greedy fallback (tops are aligned).
 const TESTIMONIAL_OFFSETS: Record<number, number[]> = {
   1: [0],
-  2: [0, 40],
-  3: [0, 56, 28],
+  2: [0, 0],
+  3: [0, 0, 0],
 };
 
 /** Rough rendered height of a card: padding + caption + wrapped quote lines. */
@@ -442,17 +442,17 @@ const estimateTestimonialHeight = (quote: string, columns: number) => {
 };
 
 // Hand-balanced desktop layout (by handle): strongest posts on the top row,
-// column ends staggered like the tops. Unlisted handles fall back to greedy.
+// column ends roughly level. Unlisted handles fall back to greedy.
 const DESKTOP_TESTIMONIAL_COLUMNS = [
-  ["AbhinavXJ", "grimcodes", "SakshiSugandhi", "Haster18_"],
-  ["random_noob33", "maheshn_dev", "NyamaStay", "SaidAitmbarek", "whysooharsh"],
+  ["AbhinavXJ", "grimcodes", "SakshiSugandhi", "rutu_3", "whysooharsh"],
   [
-    "AlokPandey37305",
+    "random_noob33",
+    "maheshn_dev",
     "manishkumar_dev",
-    "rutu_3",
-    "mrterrycarson",
+    "SaidAitmbarek",
     "101xanshu",
   ],
+  ["AlokPandey37305", "Haster18_", "NyamaStay", "mrterrycarson"],
 ];
 
 const testimonialColumns = (count: number) => {
@@ -495,17 +495,7 @@ export const TestimonialsSection = () => (
     ).map(([count, visibility]) => (
       <div key={count} className={`mt-10 gap-4 ${visibility}`}>
         {Array.from({ length: count }, (_, col) => (
-          <div
-            key={col}
-            className={`flex min-w-0 flex-1 flex-col gap-4 ${
-              // Stagger the column tops so neither edge is a straight line.
-              count === 3
-                ? ["", "mt-14", "mt-7"][col]
-                : count === 2 && col === 1
-                  ? "mt-10"
-                  : ""
-            }`}
-          >
+          <div key={col} className="flex min-w-0 flex-1 flex-col gap-4">
             {testimonialColumns(count)[col].map((t) => (
               <figure
                 key={t.url}
