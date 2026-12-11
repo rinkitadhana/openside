@@ -19,6 +19,10 @@ import { LuScreenShare } from "react-icons/lu";
 import { RiMicLine } from "react-icons/ri";
 import { EASE } from "@/components/landing/motion";
 
+// The two people who appear across every feature demo.
+const ALEX_AVATAR = "/img/landing/demo-alex.webp";
+const MAYA_AVATAR = "/img/landing/demo-maya.webp";
+
 // A single Space-style control: a bordered rounded button with a small caption
 // underneath, matching the app's ControlButton look (light landing palette).
 const ControlPill = ({
@@ -517,7 +521,7 @@ export const ScreenRecorderDemo = () => {
         {/* Presenter camera, shown as a square video box on the right. */}
         <div className="absolute bottom-2 right-2 flex size-16 items-center justify-center overflow-hidden rounded-lg bg-white/85 shadow-[0_2px_10px_rgba(0,0,0,0.06)] ring-1 ring-black/5 backdrop-blur-md">
           <img
-            src="/img/landing/screen-recorder-user.webp"
+            src={ALEX_AVATAR}
             alt=""
             loading="lazy"
             className="size-8 select-none rounded-full object-cover"
@@ -530,21 +534,9 @@ export const ScreenRecorderDemo = () => {
 
 // The comments that pop in one after another in the share demo.
 const SHARE_COMMENTS = [
-  {
-    name: "Maya",
-    text: "This looks so clean 🔥",
-    avatar: "https://randomuser.me/api/portraits/women/44.jpg",
-  },
-  {
-    name: "Sam",
-    text: "Love it, shipping today 🚀",
-    avatar: "https://randomuser.me/api/portraits/men/32.jpg",
-  },
-  {
-    name: "Alex",
-    text: "Great walkthrough 👏",
-    avatar: "https://randomuser.me/api/portraits/men/75.jpg",
-  },
+  { name: "Maya", text: "This looks so clean 🔥", avatar: MAYA_AVATAR },
+  { name: "Alex", text: "Love it, shipping today 🚀", avatar: ALEX_AVATAR },
+  { name: "Maya", text: "Great walkthrough 👏", avatar: MAYA_AVATAR },
 ];
 
 // Cursor tip target over the Share button, relative to the card.
@@ -637,7 +629,7 @@ export const CommentsDemo = () => {
       <div className="mt-2.5 space-y-1.5">
         {SHARE_COMMENTS.slice(0, visible).map((c) => (
             <motion.div
-              key={c.name}
+              key={c.text}
               initial={{ opacity: 0, y: 8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.35, ease: EASE }}
@@ -670,12 +662,12 @@ export const CommentsDemo = () => {
 const EDITOR_TRACKS = [
   {
     label: "Alex",
-    avatar: "https://randomuser.me/api/portraits/men/32.jpg",
+    avatar: ALEX_AVATAR,
     clips: [[0, 0.34], [0.42, 0.7], [0.74, 1]],
   },
   {
     label: "Maya",
-    avatar: "https://randomuser.me/api/portraits/women/44.jpg",
+    avatar: MAYA_AVATAR,
     clips: [[0, 0.22], [0.3, 0.62], [0.68, 1]],
   },
   { label: "Music", avatar: null, clips: [[0, 1]] },
@@ -836,12 +828,12 @@ export const EditorDemo = () => {
 const TRANSCRIPT_LINES = [
   {
     speaker: "Alex",
-    avatar: "https://randomuser.me/api/portraits/men/32.jpg",
+    avatar: ALEX_AVATAR,
     text: "Welcome back to the show, today we're talking launches.",
   },
   {
     speaker: "Maya",
-    avatar: "https://randomuser.me/api/portraits/women/44.jpg",
+    avatar: MAYA_AVATAR,
     text: "Thanks for having me, I've been excited all week.",
   },
 ];
@@ -979,12 +971,12 @@ export const LivestreamDemo = () => {
       <div className="relative overflow-hidden rounded-xl border border-border bg-background p-2 shadow-[0_10px_34px_rgba(0,0,0,0.14)]">
         <div className="flex gap-1.5">
           {[
-            { name: "Alex", src: "https://randomuser.me/api/portraits/men/32.jpg" },
-            { name: "Maya", src: "https://randomuser.me/api/portraits/women/44.jpg" },
+            { name: "Alex", src: ALEX_AVATAR },
+            { name: "Maya", src: MAYA_AVATAR },
           ].map((p) => (
             <div
               key={p.name}
-              className="relative aspect-video flex-1 overflow-hidden rounded-md bg-(--landing-chip)"
+              className="relative aspect-[4/3] flex-1 overflow-hidden rounded-md bg-(--landing-chip)"
             >
               <img
                 src={p.src}
@@ -1024,7 +1016,7 @@ export const LivestreamDemo = () => {
           return (
             <div
               key={d.name}
-              className="flex items-center gap-2 rounded-md px-2 py-1.5"
+              className="flex items-center gap-2 rounded-md px-2 py-2.5"
             >
               <Icon className={`size-4 ${d.color}`} />
               <span className="text-xs font-medium text-foreground">
@@ -1086,7 +1078,7 @@ export const TeleprompterDemo = () => {
         </span>
       </div>
 
-      <div className="relative h-[8.25rem] overflow-hidden px-4">
+      <div className="relative h-[12rem] overflow-hidden px-4">
         {/* Reading line */}
         <div
           className="absolute inset-x-2 rounded-md bg-(--landing-brand-text)/12"
@@ -1114,7 +1106,7 @@ export const TeleprompterDemo = () => {
 
         {/* Host camera */}
         <img
-          src="https://randomuser.me/api/portraits/men/32.jpg"
+          src={ALEX_AVATAR}
           alt=""
           loading="lazy"
           className="absolute right-2 bottom-2 size-10 rounded-lg object-cover ring-1 ring-border"
