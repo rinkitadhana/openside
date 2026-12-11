@@ -322,13 +322,6 @@ export const testimonials = [
     url: "https://x.com/manishkumar_dev/status/2121657019241463874",
   },
   {
-    name: "Sripathi Teja",
-    handle: "sripathiteja4",
-    avatar: "/img/testimonials/sripathiteja4.jpg",
-    quote: "This solves a real problem!",
-    url: "https://x.com/sripathiteja4/status/2121638753181823481",
-  },
-  {
     name: "Sakshi Sugandhi",
     handle: "SakshiSugandhi",
     avatar: "/img/testimonials/SakshiSugandhi.jpg",
