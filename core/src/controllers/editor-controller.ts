@@ -30,7 +30,8 @@ const ACCESS_ERRORS = {
 	FORBIDDEN: { status: 403, message: "Only the recording owner can edit it." },
 	PLAN: {
 		status: 403,
-		message: "The editor is available on Pro and self-host.",
+		message:
+			"The editor requires Pro, including when using your own infrastructure.",
 		code: "EDITOR_REQUIRES_PRO",
 	},
 } as const;
@@ -39,6 +40,7 @@ const ACCESS_ERRORS = {
 export async function authorizeEditorContext(
 	req: AuthenticatedRequest,
 	res: Response,
+	mode: "edit" | "manage-review-links" = "edit",
 ): Promise<{ sessionId: string; userId: string } | null> {
 	if (!req.user) {
 		res.status(401).json({
@@ -58,7 +60,7 @@ export async function authorizeEditorContext(
 		return null;
 	}
 	const user = await findOrCreateUser(req.user);
-	const access = await checkEditorAccess(sessionId, user.id);
+	const access = await checkEditorAccess(sessionId, user.id, mode);
 	if (!access.ok) {
 		const error = ACCESS_ERRORS[access.reason];
 		// Same shape as UPLOAD_REQUIRES_PRO: the code rides in `data`.

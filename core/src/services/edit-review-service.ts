@@ -30,6 +30,27 @@ const ownerReview = {
 	},
 } as const;
 
+export function listActiveReviewLinks(sessionId: string) {
+	return prisma.editReview.findMany({
+		where: {
+			token: { not: null },
+			export: { edit: { recordingSessionId: sessionId } },
+		},
+		select: {
+			exportId: true,
+			createdAt: true,
+			export: {
+				select: {
+					editId: true,
+					editVersion: true,
+					edit: { select: { name: true } },
+				},
+			},
+		},
+		orderBy: { createdAt: "desc" },
+	});
+}
+
 export async function listEditReviews(sessionId: string, editId: string) {
 	const edit = await prisma.edit.findFirst({
 		where: { id: editId, recordingSessionId: sessionId },

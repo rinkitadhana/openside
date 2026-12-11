@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { Radio } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import PricingModal from "@/components/Dashboard/PricingModal";
+import { useEntitlements } from "@/hooks/useUsage";
 import api from "@/lib/axiosInstance";
 
 const destinations = { youtube: "YouTube", twitch: "Twitch" } as const;
@@ -48,12 +50,14 @@ function actionError(error: unknown, action: PendingAction): string {
 
 export default function LivestreamPanel({ spaceId }: { spaceId: string }) {
   const client = useQueryClient();
+  const entitlements = useEntitlements();
   const queryKey = ["livestream", spaceId];
   const route = `/space/${spaceId}/livestream`;
   const [destination, setDestination] = useState<Destination>("youtube");
   const [streamKey, setStreamKey] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pricingOpen, setPricingOpen] = useState(false);
   const stream = useQuery({
     queryKey,
     queryFn: async ({ signal }) =>
@@ -64,9 +68,10 @@ export default function LivestreamPanel({ spaceId }: { spaceId: string }) {
 
   const status = stream.isError ? "unavailable" : stream.data?.status;
   const activeDestination = stream.data?.destination;
-  const mayStart =
+  const canStartInCurrentState =
     status === "idle" || status === "stopped" || status === "failed";
-  const mayStop = !!activeDestination && !mayStart && status !== "stopping";
+  const mayStart = canStartInCurrentState && entitlements.data?.livestream === true;
+  const mayStop = !!activeDestination && !canStartInCurrentState && status !== "stopping";
   const activeLabel = activeDestination ? destinations[activeDestination] : "";
 
   const start = async (event: FormEvent<HTMLFormElement>) => {
@@ -130,6 +135,20 @@ export default function LivestreamPanel({ spaceId }: { spaceId: string }) {
           {status ? health[status] : "Checking status"}
         </span>
       </div>
+
+      {canStartInCurrentState && !mayStart && (
+        <p className="text-xs text-foreground/70">
+          {entitlements.isPending ? "Checking plan access…" : entitlements.isError ? (
+            "Couldn't check plan access. Try reopening Space Details."
+          ) : (
+            <>Starting a livestream requires Pro.{" "}
+              <button type="button" onClick={() => setPricingOpen(true)} className="cursor-pointer underline">
+                See plans
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       {mayStart ? (
         <form
@@ -202,6 +221,8 @@ export default function LivestreamPanel({ spaceId }: { spaceId: string }) {
           )}
         </>
       )}
+
+      <PricingModal open={pricingOpen} onClose={() => setPricingOpen(false)} />
 
       {error && (
         <p role="alert" className="text-xs text-foreground/80">

@@ -2454,7 +2454,7 @@ export async function startScreenUploadSession(
 
 	const selfHosted = await isSelfHostActive(userId);
 	const entitlements = await assertCanRecord(userId, selfHosted);
-	// Pro and self-host only, each with its own size cap.
+	// Paid access is independent of storage. Each infrastructure has its own size cap.
 	if (!entitlements.videoUpload) throw new Error("UPLOAD_REQUIRES_PRO");
 	if (data.sizeBytes > entitlements.maxUploadBytes) {
 		throw new UploadTooLargeError(entitlements.maxUploadBytes);

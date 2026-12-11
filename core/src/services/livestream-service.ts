@@ -14,6 +14,7 @@ import {
 	prisma,
 } from "../db/index.ts";
 import { getEgressClient } from "./egress-service.ts";
+import { hasActiveSubscription } from "./entitlements-service.ts";
 import { resolveLiveKitForSpace } from "./infra-service.ts";
 
 const INGEST: Record<LivestreamDestination, string> = {
@@ -281,6 +282,10 @@ export async function startLivestream(
 	}
 	if (space.livestream && isActive(space.livestream.status)) {
 		return refresh(space, space.livestream);
+	}
+
+	if (!(await hasActiveSubscription(userId))) {
+		throw new LivestreamError(403, "Starting a livestream requires Pro.");
 	}
 
 	let client: Awaited<ReturnType<typeof clientFor>>;
