@@ -6,6 +6,7 @@ import {
   FolderClosed,
   House,
   LogOut,
+  Plus,
   Settings,
   User as UserIcon,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useGetMe } from "@/hooks/useUserQuery";
 import { useUsage } from "@/hooks/useUsage";
 import PricingModal from "./PricingModal";
+import TopUpModal from "./TopUpModal";
 
 const GITHUB_NEW_ISSUE_URL =
   "https://github.com/rinkitadhana/openside/issues/new";
@@ -51,6 +53,10 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
   const { logout } = useAuth();
   const { data: usage } = useUsage();
   const [pricingOpen, setPricingOpen] = useState(false);
+  const [topUpOpen, setTopUpOpen] = useState(false);
+  // Top-ups extend Pro's monthly allowance, so only Pro sees the button.
+  const canTopUp = usage?.plan === "pro";
+  const topUp = usage?.top_up ?? 0;
   // Free (demo) users only - pro and self-host already have everything.
   const showUpgrade = usage?.plan === "demo";
   // Metered plans only - self-host has no limit to show.
@@ -140,14 +146,26 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
                 style={{ width: `${credit.percent}%` }}
               />
             </div>
-            {isOpen && usage?.resets_at && (
+            {isOpen && (usage?.resets_at || topUp > 0) && (
               <p className="mt-2 truncate text-[0.7rem] text-fg-subtle">
-                Resets{" "}
-                {new Date(usage.resets_at).toLocaleDateString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                })}
+                {usage?.resets_at &&
+                  `Resets ${new Date(usage.resets_at).toLocaleDateString(
+                    undefined,
+                    { month: "short", day: "numeric" },
+                  )}`}
+                {usage?.resets_at && topUp > 0 && " · "}
+                {topUp > 0 && `${formatTime(topUp)} extra`}
               </p>
+            )}
+            {isOpen && canTopUp && (
+              <button
+                type="button"
+                onClick={() => setTopUpOpen(true)}
+                className="mt-3 flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md bg-muted text-xs font-medium text-foreground transition-opacity hover:opacity-80"
+              >
+                <Plus size={14} />
+                Add credits
+              </button>
             )}
           </div>
         )}
@@ -179,7 +197,7 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
           target="_blank"
           rel="noreferrer"
           title="Report an issue"
-          className="flex h-10 items-center overflow-hidden rounded-md border border-border/50 bg-primary text-sm font-medium text-foreground transition-colors hover:bg-muted"
+          className="flex h-10 items-center overflow-hidden rounded-md bg-warning/15 text-sm font-medium text-warning ring-1 ring-warning/30 transition-colors hover:bg-warning/25"
         >
           <span
             className={`flex shrink-0 items-center justify-center ${
@@ -260,6 +278,7 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
       </div>
 
       <PricingModal open={pricingOpen} onClose={() => setPricingOpen(false)} />
+      <TopUpModal open={topUpOpen} onClose={() => setTopUpOpen(false)} />
     </aside>
   );
 };

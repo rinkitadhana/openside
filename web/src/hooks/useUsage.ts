@@ -15,6 +15,8 @@ export interface Usage {
   used: number;
   limit: number | null;
   remaining: number | null;
+  /** Purchased Pro top-up time left (seconds), included in `remaining`. */
+  top_up: number;
   resets_at: string | null;
   exhausted: boolean;
   /** True when ≤2 minutes of metered credit remain. */
@@ -79,7 +81,12 @@ export const sendUsageHeartbeat = async (
   return data.data;
 };
 
-export type CheckoutProduct = "pro" | "selfhost";
+export type CheckoutProduct =
+  | "pro"
+  | "selfhost"
+  | "topup_5h"
+  | "topup_10h"
+  | "topup_25h";
 
 export const useCreateCheckout = () =>
   useMutation({

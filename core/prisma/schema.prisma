@@ -65,6 +65,10 @@ model User {
   // Existing self-host users were grandfathered by migration.
   selfHostLicensedAt   DateTime?
   selfHostOrderId      String?   @unique
+  // Purchased Pro top-up time (seconds). Used only after the monthly
+  // allowance runs out, and never resets.
+  topUpSeconds         Int       @default(0)
+  topUpOrders          TopUpOrder[]
 
   hostedSpaces      Space[]            @relation("HostedSpaces")
   spaceParticipants SpaceParticipant[]
@@ -101,6 +105,19 @@ enum PlanType {
 /// Metered recording usage for one billing period. DEMO users have a single
 /// lifetime row (periodEnd null — the 15 min credit never resets); PRO rows are
 /// anchored to the Polar billing anniversary. SELF_HOST users are never metered.
+/// One Polar order for a Pro top-up pack - makes grants idempotent and lets a
+/// refund take the time back.
+model TopUpOrder {
+  id        String   @id // Polar order id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seconds   Int
+  refunded  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
 model UsagePeriod {
   id          String    @id @default(cuid())
   userId      String

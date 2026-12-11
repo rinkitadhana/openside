@@ -3,7 +3,10 @@ import { prisma } from "../db/index.ts";
 import type { AuthenticatedRequest } from "../middlewares/auth-middleware.ts";
 import { authMiddleware } from "../middlewares/auth-middleware.ts";
 import { findOrCreateUser } from "../services/auth-service.ts";
+import { hasActiveSubscription } from "../services/entitlements-service.ts";
 import {
+	type CheckoutProduct,
+	TOP_UP_PACKS,
 	createCheckout,
 	createCustomerPortal,
 	processPolarWebhook,
@@ -65,7 +68,25 @@ router.post(
 				return;
 			}
 			const user = await findOrCreateUser(req.user);
-			const product = req.body?.product === "selfhost" ? "selfhost" : "pro";
+			const requested = req.body?.product;
+			const product: CheckoutProduct =
+				requested === "selfhost" ||
+				(typeof requested === "string" &&
+					Object.hasOwn(TOP_UP_PACKS, requested))
+					? requested
+					: "pro";
+			// Top-ups extend Pro's monthly allowance - Pro subscribers only.
+			if (
+				Object.hasOwn(TOP_UP_PACKS, product) &&
+				!(await hasActiveSubscription(user.id))
+			) {
+				res.status(403).json({
+					success: false,
+					data: null,
+					message: "Top-ups are for Pro subscribers. Upgrade to Pro first!",
+				});
+				return;
+			}
 			const licensed =
 				product === "selfhost" &&
 				(

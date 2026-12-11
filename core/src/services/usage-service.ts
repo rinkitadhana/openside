@@ -8,6 +8,10 @@
  *    fresh row automatically on next write.
  *  - SELF_HOST: never metered, no rows.
  *
+ * Pro top-ups: User.topUpSeconds is bought time that never resets. It is spent
+ * only once the period's allowance is used up: every second credited past the
+ * plan limit comes off the balance.
+ *
  * Seconds are credited by advancing RecordingSession.lastMeteredAt: the client
  * heartbeats while recording, and a server sweep meters every ACTIVE session
  * once a minute - so a crashed tab still counts what actually ran, and the cap
@@ -29,6 +33,8 @@ export interface UsageSnapshot {
 	used: number;
 	limit: number | null;
 	remaining: number | null;
+	/** Purchased top-up time still available (Pro only), in seconds. */
+	topUp: number;
 	resetsAt: Date | null;
 	exhausted: boolean;
 }
@@ -67,30 +73,75 @@ async function getOrCreateCurrentPeriod(
 ) {
 	const billing = await prisma.user.findUniqueOrThrow({
 		where: { id: userId },
-		select: { currentPeriodStart: true, currentPeriodEnd: true },
+		select: {
+			currentPeriodStart: true,
+			currentPeriodEnd: true,
+			topUpSeconds: true,
+		},
 	});
 
 	const { periodStart, periodEnd } = currentPeriodBounds(entitlements, billing);
 
-	return await prisma.usagePeriod.upsert({
+	const period = await prisma.usagePeriod.upsert({
 		where: { userId_periodStart: { userId, periodStart } },
 		update: {},
 		create: { userId, periodStart, periodEnd, secondsUsed: 0 },
 	});
+	// Top-ups only extend Pro.
+	const topUp = entitlements.plan === "pro" ? billing.topUpSeconds : 0;
+	return { ...period, topUp };
+}
+
+/**
+ * Add metered seconds to a period, then take whatever landed past the plan
+ * limit off the user's top-up balance. Returns the new snapshot.
+ */
+async function creditSeconds(
+	userId: string,
+	entitlements: Entitlements,
+	periodId: string,
+	seconds: number,
+): Promise<UsageSnapshot> {
+	const updated = await prisma.usagePeriod.update({
+		where: { id: periodId },
+		data: { secondsUsed: { increment: seconds } },
+	});
+
+	const limit = entitlements.recordingSecondsLimit;
+	let topUp = 0;
+	if (entitlements.plan === "pro" && limit !== null) {
+		const overBefore = Math.max(0, updated.secondsUsed - seconds - limit);
+		const overAfter = Math.max(0, updated.secondsUsed - limit);
+		const spend = overAfter - overBefore;
+		if (spend > 0) {
+			await prisma.$executeRaw`UPDATE "User" SET "topUpSeconds" = GREATEST(0, "topUpSeconds" - ${spend}) WHERE "id" = ${userId}`;
+		}
+		const user = await prisma.user.findUnique({
+			where: { id: userId },
+			select: { topUpSeconds: true },
+		});
+		topUp = user?.topUpSeconds ?? 0;
+	}
+
+	return toSnapshot(entitlements, updated.secondsUsed, topUp);
 }
 
 function toSnapshot(
 	entitlements: Entitlements,
 	secondsUsed: number,
+	topUp = 0,
 ): UsageSnapshot {
 	const limit = entitlements.recordingSecondsLimit;
-	const remaining = limit === null ? null : Math.max(0, limit - secondsUsed);
+	// Past the allowance, secondsUsed has already been taken off topUp.
+	const remaining =
+		limit === null ? null : Math.max(0, limit - secondsUsed) + topUp;
 
 	return {
 		plan: entitlements.plan,
 		used: secondsUsed,
 		limit,
 		remaining,
+		topUp,
 		resetsAt: entitlements.resetsAt,
 		exhausted: remaining !== null && remaining <= 0,
 	};
@@ -104,7 +155,7 @@ export async function getUsage(userId: string): Promise<UsageSnapshot> {
 	}
 
 	const period = await getOrCreateCurrentPeriod(userId, entitlements);
-	return toSnapshot(entitlements, period.secondsUsed);
+	return toSnapshot(entitlements, period.secondsUsed, period.topUp);
 }
 
 /** The user whose credit a recording session burns (space host or owner). */
@@ -139,7 +190,7 @@ export async function assertCanRecord(
 	// owner's CURRENT switch, which would let a platform session start
 	// unmetered while self-host happens to be on.
 	const period = await getOrCreateCurrentPeriod(ownerUserId, entitlements);
-	const usage = toSnapshot(entitlements, period.secondsUsed);
+	const usage = toSnapshot(entitlements, period.secondsUsed, period.topUp);
 	if (usage.exhausted) {
 		throw new Error("USAGE_EXHAUSTED");
 	}
@@ -215,7 +266,7 @@ async function meterSession(
 		!creditable ||
 		session.pausedAt
 	) {
-		return toSnapshot(entitlements, period.secondsUsed);
+		return toSnapshot(entitlements, period.secondsUsed, period.topUp);
 	}
 
 	// Claim the stretch first, conditional on lastMeteredAt being unchanged: a
@@ -235,15 +286,10 @@ async function meterSession(
 	});
 
 	if (claimed.count === 0) {
-		return toSnapshot(entitlements, period.secondsUsed);
+		return toSnapshot(entitlements, period.secondsUsed, period.topUp);
 	}
 
-	const updatedPeriod = await prisma.usagePeriod.update({
-		where: { id: period.id },
-		data: { secondsUsed: { increment: deltaSeconds } },
-	});
-
-	return toSnapshot(entitlements, updatedPeriod.secondsUsed);
+	return creditSeconds(ownerUserId, entitlements, period.id, deltaSeconds);
 }
 
 export async function meterSessionById(
@@ -327,10 +373,7 @@ export async function reconcileRecordedSeconds(
 	if (claimed.count === 0) return;
 
 	const period = await getOrCreateCurrentPeriod(session.userId, entitlements);
-	await prisma.usagePeriod.update({
-		where: { id: period.id },
-		data: { secondsUsed: { increment: missing } },
-	});
+	await creditSeconds(session.userId, entitlements, period.id, missing);
 	console.warn(
 		`[Usage] ${sessionId}: billed ${missing}s of recorded footage the meter missed`,
 	);

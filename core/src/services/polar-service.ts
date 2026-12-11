@@ -10,12 +10,15 @@
  *                                       one-time self-host license purchase
  *   order.refunded                   -> full refund of the self-host license
  *                                       revokes it and switches self-host off
+ *   order.paid (top-up pack)         -> adds Pro top-up time; a refund takes
+ *                                       back whatever of it is unspent
  *
  * Webhooks are verified (Standard Webhooks HMAC-SHA256) and idempotent -
  * deliveries dedupe on the webhook-id header via ProcessedWebhookEvent.
  *
  * Env: POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET, POLAR_PRO_PRODUCT_ID,
- *      POLAR_SELFHOST_PRODUCT_ID, POLAR_SERVER ("sandbox" | "production", default sandbox).
+ *      POLAR_SELFHOST_PRODUCT_ID, POLAR_TOPUP_{5H,10H,25H}_PRODUCT_ID,
+ *      POLAR_SERVER ("sandbox" | "production", default sandbox).
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -236,14 +239,77 @@ interface PolarOrder {
 	subscription?: PolarSubscription | null;
 }
 
-function isSelfHostOrder(order: PolarOrder): boolean {
-	const productId = process.env.POLAR_SELFHOST_PRODUCT_ID;
+function orderHasProduct(order: PolarOrder, productId: string | undefined) {
 	if (!productId) return false;
 	return (
 		order.product_id === productId ||
 		order.product?.id === productId ||
 		!!order.items?.some((item) => item.product_id === productId)
 	);
+}
+
+function isSelfHostOrder(order: PolarOrder): boolean {
+	return orderHasProduct(order, process.env.POLAR_SELFHOST_PRODUCT_ID);
+}
+
+/** Pro top-up packs: hours of recording time added to the balance. */
+export const TOP_UP_PACKS = {
+	topup_5h: { hours: 5, env: "POLAR_TOPUP_5H_PRODUCT_ID" },
+	topup_10h: { hours: 10, env: "POLAR_TOPUP_10H_PRODUCT_ID" },
+	topup_25h: { hours: 25, env: "POLAR_TOPUP_25H_PRODUCT_ID" },
+} as const;
+
+export type TopUpPack = keyof typeof TOP_UP_PACKS;
+
+function topUpSecondsForOrder(order: PolarOrder): number {
+	for (const pack of Object.values(TOP_UP_PACKS)) {
+		if (orderHasProduct(order, process.env[pack.env])) {
+			return pack.hours * 3600;
+		}
+	}
+	return 0;
+}
+
+async function grantTopUp(order: PolarOrder, seconds: number) {
+	const user = await resolveUserForSubscription(
+		order as unknown as PolarSubscription,
+	);
+	if (!user) {
+		console.error(
+			`[Polar] order.paid: could not match top-up order ${order.id} to a user`,
+		);
+		return;
+	}
+	try {
+		await prisma.$transaction([
+			prisma.topUpOrder.create({
+				data: { id: order.id, userId: user.id, seconds },
+			}),
+			prisma.user.update({
+				where: { id: user.id },
+				data: { topUpSeconds: { increment: seconds } },
+			}),
+		]);
+	} catch (error) {
+		// Same order delivered twice - already granted.
+		if ((error as { code?: string }).code === "P2002") return;
+		throw error;
+	}
+	console.log(`[Polar] top-up ${seconds}s granted to ${user.id}`);
+}
+
+async function revokeTopUp(order: PolarOrder) {
+	if (order.status !== "refunded") return;
+	const topUp = await prisma.topUpOrder.findUnique({ where: { id: order.id } });
+	if (!topUp || topUp.refunded) return;
+	await prisma.$transaction([
+		prisma.topUpOrder.update({
+			where: { id: order.id },
+			data: { refunded: true },
+		}),
+		prisma.$executeRaw`UPDATE "User" SET "topUpSeconds" = GREATEST(0, "topUpSeconds" - ${topUp.seconds}) WHERE "id" = ${topUp.userId}`,
+	]);
+	console.log(`[Polar] top-up ${order.id} refunded for ${topUp.userId}`);
 }
 
 async function grantSelfHostLicense(order: PolarOrder) {
@@ -339,6 +405,11 @@ export async function processPolarWebhook(
 				await grantSelfHostLicense(order);
 				break;
 			}
+			const topUpSeconds = topUpSecondsForOrder(order);
+			if (topUpSeconds > 0) {
+				await grantTopUp(order, topUpSeconds);
+				break;
+			}
 			// Renewal payment: the embedded subscription carries the NEW billing
 			// period; syncing it rolls the usage window onto a fresh period row.
 			if (order.subscription) {
@@ -350,6 +421,7 @@ export async function processPolarWebhook(
 		case "order.refunded": {
 			const order = event.data as unknown as PolarOrder;
 			if (isSelfHostOrder(order)) await revokeSelfHostLicense(order);
+			else if (topUpSecondsForOrder(order) > 0) await revokeTopUp(order);
 			break;
 		}
 
@@ -363,7 +435,7 @@ export async function processPolarWebhook(
 
 // Checkout + customer portal
 
-export type CheckoutProduct = "pro" | "selfhost";
+export type CheckoutProduct = "pro" | "selfhost" | TopUpPack;
 
 /** Create a Polar checkout (Pro subscription or the one-time self-host
  *  license); returns the hosted checkout URL. */
@@ -374,14 +446,18 @@ export async function createCheckout(
 	const productId =
 		product === "selfhost"
 			? process.env.POLAR_SELFHOST_PRODUCT_ID
-			: process.env.POLAR_PRO_PRODUCT_ID;
+			: product === "pro"
+				? process.env.POLAR_PRO_PRODUCT_ID
+				: process.env[TOP_UP_PACKS[product].env];
 	if (!productId) throw new Error("POLAR_NOT_CONFIGURED");
 
 	const webUrl = process.env.WEB_URL || "http://localhost:3000";
 	const successUrl =
 		product === "selfhost"
 			? `${webUrl}/dashboard/settings?section=selfhost&checkout=success`
-			: `${webUrl}/dashboard/settings?checkout=success`;
+			: product === "pro"
+				? `${webUrl}/dashboard/settings?checkout=success`
+				: `${webUrl}/dashboard/home?topup=success`;
 
 	// Trailing slash is required - Polar 307-redirects /checkouts to /checkouts/,
 	// and the redirect drops the authed POST body.

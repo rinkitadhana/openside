@@ -29,6 +29,8 @@ function serializeUsage(
 		used: usage.used,
 		limit: usage.limit,
 		remaining: usage.remaining,
+		// Purchased Pro top-up time left, already included in `remaining`.
+		top_up: usage.topUp,
 		resets_at: usage.resetsAt ? usage.resetsAt.toISOString() : null,
 		exhausted: usage.exhausted,
 		warning:
