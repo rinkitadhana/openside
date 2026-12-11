@@ -440,7 +440,17 @@ export const TestimonialsSection = () => (
     ).map(([count, visibility]) => (
       <div key={count} className={`mt-10 gap-4 ${visibility}`}>
         {Array.from({ length: count }, (_, col) => (
-          <div key={col} className="flex min-w-0 flex-1 flex-col gap-4">
+          <div
+            key={col}
+            className={`flex min-w-0 flex-1 flex-col gap-4 ${
+              // Stagger the column tops so neither edge is a straight line.
+              count === 3
+                ? ["", "mt-14", "mt-7"][col]
+                : count === 2 && col === 1
+                  ? "mt-10"
+                  : ""
+            }`}
+          >
             {testimonials
               .filter((_, i) => i % count === col)
               .map((t) => (
