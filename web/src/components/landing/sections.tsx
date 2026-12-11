@@ -212,7 +212,7 @@ export const UseCasesSection = () => (
       title="Built for how you actually work."
       description="From solo creators to whole teams, here is what people record with Openside."
     />
-    <ul className="mt-10 flex flex-wrap gap-2.5">
+    <ul className="mt-10 flex flex-wrap justify-center gap-2.5">
       {useCases.map(({ icon: Icon, title }) => (
         <li
           key={title}
