@@ -15,6 +15,7 @@ const plans: {
   id: Usage["plan"];
   name: string;
   price: string;
+  originalPrice?: string;
   priceSuffix?: string;
   description: string;
   features: string[];
@@ -56,8 +57,10 @@ const plans: {
   {
     id: "selfhost",
     name: "Self-host",
-    price: "Free",
-    description: "Unlimited when you run it on your own LiveKit and R2 keys.",
+    price: "$14.99",
+    originalPrice: "$39.99",
+    priceSuffix: "one-time",
+    description: "Pay once, then record unlimited on your own LiveKit and R2 keys.",
     features: [
       "Up to 4K recording",
       "48kHz audio",
@@ -78,6 +81,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   const { data: usage } = useUsage();
   const checkout = useCreateCheckout();
   const currentPlan = usage?.plan ?? "demo";
+  const licensed = usage?.self_host_licensed ?? false;
 
   useEffect(() => {
     if (!open) return;
@@ -92,8 +96,8 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   if (!rendered) return null;
 
   const handleSelect = (planId: Usage["plan"]) => {
-    if (planId === "pro") {
-      checkout.mutate(undefined, {
+    if (planId === "pro" || (planId === "selfhost" && !licensed)) {
+      checkout.mutate(planId, {
         onSuccess: (url) => {
           window.location.href = url;
         },
@@ -109,8 +113,15 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   const ctaLabel = (planId: Usage["plan"]) => {
     if (planId === currentPlan) return "Current plan";
     if (planId === "pro")
-      return checkout.isPending ? "Starting..." : "Upgrade to Pro";
-    if (planId === "selfhost") return "Set up self-host";
+      return checkout.isPending && checkout.variables === "pro"
+        ? "Starting..."
+        : "Upgrade to Pro";
+    if (planId === "selfhost") {
+      if (licensed) return "Set up self-host";
+      return checkout.isPending && checkout.variables === "selfhost"
+        ? "Starting..."
+        : "Buy self-host";
+    }
     return "Free";
   };
 
@@ -144,8 +155,8 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
             Choose your plan
           </h2>
           <p className="mt-0.5 text-sm text-fg-muted">
-            Self-host it for free, or let us handle the infrastructure. Cancel
-            anytime.
+            Pay once to self-host, or let us handle the infrastructure.
+            Cancel anytime.
           </p>
         </div>
 
@@ -155,7 +166,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
             const disabled =
               isCurrent ||
               plan.id === "demo" ||
-              (plan.id === "pro" && checkout.isPending);
+              checkout.isPending;
 
             return (
               <div
@@ -184,6 +195,11 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
                 </div>
 
                 <div className="mt-2 flex items-baseline gap-1">
+                  {plan.originalPrice && (
+                    <span className="mr-1 text-base text-fg-subtle line-through">
+                      {plan.originalPrice}
+                    </span>
+                  )}
                   <span className="text-2xl font-semibold tracking-tight text-foreground">
                     {plan.price}
                   </span>

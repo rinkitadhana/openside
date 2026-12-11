@@ -61,6 +61,10 @@ model User {
   currentPeriodStart   DateTime? // Polar billing period — usage resets on this anniversary
   currentPeriodEnd     DateTime?
   cancelAtPeriodEnd    Boolean   @default(false)
+  // Self-host is a one-time purchase (Polar order). Null = not licensed.
+  // Existing self-host users were grandfathered by migration.
+  selfHostLicensedAt   DateTime?
+  selfHostOrderId      String?   @unique
 
   hostedSpaces      Space[]            @relation("HostedSpaces")
   spaceParticipants SpaceParticipant[]

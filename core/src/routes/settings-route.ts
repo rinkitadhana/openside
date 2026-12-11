@@ -396,6 +396,17 @@ router.put(
 				message: "Keys validated and saved. You're now on the self-host plan!",
 			});
 		} catch (error) {
+			if (
+				error instanceof Error &&
+				error.message === "SELFHOST_LICENSE_REQUIRED"
+			) {
+				res.status(402).json({
+					success: false,
+					data: { code: "SELFHOST_LICENSE_REQUIRED" },
+					message: "Buy the self-host license to use your own servers!",
+				});
+				return;
+			}
 			if (error instanceof Error && error.message === "LIVEKIT_KEYS_INVALID") {
 				res.status(400).json({
 					success: false,
@@ -453,6 +464,17 @@ router.patch(
 				message: config.enabled ? "Self-host enabled!" : "Self-host disabled!",
 			});
 		} catch (error) {
+			if (
+				error instanceof Error &&
+				error.message === "SELFHOST_LICENSE_REQUIRED"
+			) {
+				res.status(402).json({
+					success: false,
+					data: { code: "SELFHOST_LICENSE_REQUIRED" },
+					message: "Buy the self-host license to use your own servers!",
+				});
+				return;
+			}
 			console.error("[Settings] selfhost toggle failed:", error);
 			res.status(500).json({
 				success: false,

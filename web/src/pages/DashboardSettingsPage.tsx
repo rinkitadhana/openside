@@ -507,7 +507,7 @@ const PlanBillingSection = ({
       : 0;
 
   const handleUpgrade = () =>
-    checkout.mutate(undefined, {
+    checkout.mutate("pro", {
       onSuccess: (url) => {
         window.location.href = url;
       },
@@ -650,7 +650,7 @@ const PlanBillingSection = ({
           <p className="mt-0.5 max-w-md text-xs leading-5 text-fg-subtle">
             {plan === "selfhost"
               ? "Calls and recordings run on your LiveKit and R2. Switch back to Openside cloud anytime."
-              : "Use your own LiveKit and R2 keys to record free and unlimited."}
+              : "Use your own LiveKit and R2 keys to record unlimited - one-time $14.99."}
           </p>
         </div>
         <button
@@ -786,6 +786,17 @@ const SelfHostSection = () => {
 
   const saveSelfHost = useSaveSelfHostConfig();
   const toggleSelfHost = useToggleSelfHost();
+  const checkout = useCreateCheckout();
+  const licensed = usage?.self_host_licensed ?? false;
+
+  const handleBuyLicense = () =>
+    checkout.mutate("selfhost", {
+      onSuccess: (url) => {
+        window.location.href = url;
+      },
+      onError: () =>
+        toast.error("Couldn't start checkout. Try again in a moment."),
+    });
   const deleteSelfHost = useDeleteSelfHostConfig();
 
   const [form, setForm] = useState<SelfHostConfigInput>(EMPTY_SELFHOST);
@@ -822,13 +833,42 @@ const SelfHostSection = () => {
       <div>
         <h2 className="text-base font-semibold text-foreground">Self-host</h2>
         <p className="mt-0.5 text-sm text-fg-muted">
-          Run calls and recordings on your own LiveKit and Cloudflare R2. Free
-          and unlimited - your keys, your bill.
+          Run calls and recordings on your own LiveKit and Cloudflare R2.
+          Unlimited, with a one-time license - your keys, your bill.
         </p>
       </div>
 
       {selfHostLoading ? (
         <div className="h-24 animate-pulse rounded-xl bg-muted" />
+      ) : !licensed && !selfHost ? (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/50 bg-primary p-4">
+          <div>
+            <h3 className="text-sm font-medium text-foreground">
+              Self-host license
+            </h3>
+            <p className="mt-0.5 max-w-md text-xs leading-5 text-fg-subtle">
+              Pay once, then record unlimited on your own servers. No
+              subscription.
+            </p>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-sm text-fg-subtle line-through">
+                $39.99
+              </span>
+              <span className="text-lg font-semibold text-foreground">
+                $14.99
+              </span>
+              <span className="text-xs text-fg-subtle">one-time</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleBuyLicense}
+            disabled={checkout.isPending}
+            className="h-9 cursor-pointer rounded-lg bg-brand px-4 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {checkout.isPending ? "Opening…" : "Buy self-host license"}
+          </button>
+        </div>
       ) : (
         <>
           {/* Upload target switch - only meaningful once keys are saved. */}

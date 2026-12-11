@@ -6,17 +6,21 @@
  *   subscription.canceled            -> keep pro until period end (flag only)
  *   subscription.revoked             -> downgrade immediately
  *   order.paid                       -> renewal: sync the new billing period,
- *                                       which rolls the usage window
+ *                                       which rolls the usage window; or a
+ *                                       one-time self-host license purchase
+ *   order.refunded                   -> full refund of the self-host license
+ *                                       revokes it and switches self-host off
  *
  * Webhooks are verified (Standard Webhooks HMAC-SHA256) and idempotent -
  * deliveries dedupe on the webhook-id header via ProcessedWebhookEvent.
  *
  * Env: POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET, POLAR_PRO_PRODUCT_ID,
- *      POLAR_SERVER ("sandbox" | "production", default sandbox).
+ *      POLAR_SELFHOST_PRODUCT_ID, POLAR_SERVER ("sandbox" | "production", default sandbox).
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { prisma } from "../db/index.ts";
+import { invalidateInfraCache } from "./infra-service.ts";
 
 function getPolarApiBase(): string {
 	return process.env.POLAR_SERVER === "production"
@@ -220,6 +224,72 @@ async function applySubscription(sub: PolarSubscription, eventType: string) {
 	);
 }
 
+interface PolarOrder {
+	id: string;
+	status?: string;
+	product_id?: string | null;
+	product?: { id?: string } | null;
+	items?: { product_id?: string | null }[];
+	customer_id?: string;
+	metadata?: Record<string, unknown>;
+	customer?: { id?: string; email?: string; external_id?: string | null };
+	subscription?: PolarSubscription | null;
+}
+
+function isSelfHostOrder(order: PolarOrder): boolean {
+	const productId = process.env.POLAR_SELFHOST_PRODUCT_ID;
+	if (!productId) return false;
+	return (
+		order.product_id === productId ||
+		order.product?.id === productId ||
+		!!order.items?.some((item) => item.product_id === productId)
+	);
+}
+
+async function grantSelfHostLicense(order: PolarOrder) {
+	const user = await resolveUserForSubscription(
+		order as unknown as PolarSubscription,
+	);
+	if (!user) {
+		console.error(
+			`[Polar] order.paid: could not match self-host order ${order.id} to a user`,
+		);
+		return;
+	}
+	await prisma.user.update({
+		where: { id: user.id },
+		data: {
+			selfHostLicensedAt: user.selfHostLicensedAt ?? new Date(),
+			selfHostOrderId: order.id,
+			polarCustomerId:
+				user.polarCustomerId ?? order.customer_id ?? order.customer?.id,
+		},
+	});
+	console.log(`[Polar] self-host license granted to ${user.id}`);
+}
+
+async function revokeSelfHostLicense(order: PolarOrder) {
+	// Partial refunds keep the license; only a full refund takes it away.
+	if (order.status !== "refunded") return;
+	const user = await prisma.user.findUnique({
+		where: { selfHostOrderId: order.id },
+		select: { id: true },
+	});
+	if (!user) return;
+	await prisma.$transaction([
+		prisma.user.update({
+			where: { id: user.id },
+			data: { selfHostLicensedAt: null, selfHostOrderId: null },
+		}),
+		prisma.selfHostConfig.updateMany({
+			where: { userId: user.id },
+			data: { enabled: false },
+		}),
+	]);
+	invalidateInfraCache(user.id);
+	console.log(`[Polar] self-host license revoked for ${user.id} (refund)`);
+}
+
 interface PolarWebhookEvent {
 	type: string;
 	data: Record<string, unknown>;
@@ -264,12 +334,22 @@ export async function processPolarWebhook(
 			break;
 
 		case "order.paid": {
+			const order = event.data as unknown as PolarOrder;
+			if (isSelfHostOrder(order)) {
+				await grantSelfHostLicense(order);
+				break;
+			}
 			// Renewal payment: the embedded subscription carries the NEW billing
 			// period; syncing it rolls the usage window onto a fresh period row.
-			const order = event.data as { subscription?: PolarSubscription };
 			if (order.subscription) {
 				await applySubscription(order.subscription, event.type);
 			}
+			break;
+		}
+
+		case "order.refunded": {
+			const order = event.data as unknown as PolarOrder;
+			if (isSelfHostOrder(order)) await revokeSelfHostLicense(order);
 			break;
 		}
 
@@ -283,15 +363,25 @@ export async function processPolarWebhook(
 
 // Checkout + customer portal
 
-/** Create a Polar checkout for the Pro plan; returns the hosted checkout URL. */
-export async function createProCheckout(user: {
-	id: string;
-	email: string;
-}): Promise<string> {
-	const productId = process.env.POLAR_PRO_PRODUCT_ID;
+export type CheckoutProduct = "pro" | "selfhost";
+
+/** Create a Polar checkout (Pro subscription or the one-time self-host
+ *  license); returns the hosted checkout URL. */
+export async function createCheckout(
+	user: { id: string; email: string },
+	product: CheckoutProduct = "pro",
+): Promise<string> {
+	const productId =
+		product === "selfhost"
+			? process.env.POLAR_SELFHOST_PRODUCT_ID
+			: process.env.POLAR_PRO_PRODUCT_ID;
 	if (!productId) throw new Error("POLAR_NOT_CONFIGURED");
 
-	const successUrl = `${process.env.WEB_URL || "http://localhost:3000"}/dashboard/settings?checkout=success`;
+	const webUrl = process.env.WEB_URL || "http://localhost:3000";
+	const successUrl =
+		product === "selfhost"
+			? `${webUrl}/dashboard/settings?section=selfhost&checkout=success`
+			: `${webUrl}/dashboard/settings?checkout=success`;
 
 	// Trailing slash is required - Polar 307-redirects /checkouts to /checkouts/,
 	// and the redirect drops the authed POST body.

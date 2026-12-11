@@ -545,6 +545,11 @@ export const PricingCards = () => {
           </div>
 
           <div className="mt-2 flex items-baseline gap-1">
+            {"originalPrice" in plan && plan.originalPrice && (
+              <span className="mr-1 text-lg text-foreground/40 line-through">
+                {plan.originalPrice}
+              </span>
+            )}
             <span className="text-3xl font-semibold tracking-tight">
               {plan.price}
             </span>
@@ -576,7 +581,13 @@ export const PricingCards = () => {
 
           <PricingCTA
             label={plan.cta}
-            isPro={plan.name === "Pro"}
+            product={
+              plan.name === "Pro"
+                ? "pro"
+                : plan.name === "Self-host"
+                  ? "selfhost"
+                  : undefined
+            }
             onOpenAuth={openAuth}
             className={`mt-auto w-full cursor-pointer rounded-lg px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${
               plan.featured
@@ -595,7 +606,7 @@ export const PricingSection = () => (
     <SectionHeading
       eyebrow="Pricing"
       title="Simple pricing that scales with you."
-      description="Self-host it for free, or let us handle the infrastructure. No hidden fees, cancel anytime."
+      description="Pay once to self-host, or let us handle the infrastructure. No hidden fees, cancel anytime."
     />
     <PricingCards />
   </Section>

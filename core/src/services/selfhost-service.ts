@@ -141,11 +141,21 @@ export async function getSelfHostView(
 	return config ? toView(config) : null;
 }
 
+/** Self-host is a paid one-time license. Throws SELFHOST_LICENSE_REQUIRED. */
+async function assertSelfHostLicensed(userId: string): Promise<void> {
+	const user = await prisma.user.findUnique({
+		where: { id: userId },
+		select: { selfHostLicensedAt: true },
+	});
+	if (!user?.selfHostLicensedAt) throw new Error("SELFHOST_LICENSE_REQUIRED");
+}
+
 /** Validate then store (encrypted). Replaces any existing config. */
 export async function saveSelfHostConfig(
 	userId: string,
 	input: SelfHostInput,
 ): Promise<SelfHostView> {
+	await assertSelfHostLicensed(userId);
 	await validateLiveKit(input);
 	await validateR2(input);
 
@@ -176,6 +186,7 @@ export async function setSelfHostEnabled(
 	userId: string,
 	enabled: boolean,
 ): Promise<SelfHostView> {
+	if (enabled) await assertSelfHostLicensed(userId);
 	const config = await prisma.selfHostConfig.update({
 		where: { userId },
 		data: { enabled },

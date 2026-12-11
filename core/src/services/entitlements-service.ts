@@ -8,9 +8,11 @@
  *  - DEMO      free. 15 min lifetime recording credit, watermark, no cloud
  *              backup, no video upload, 720p / 24fps / 44.1kHz,
  *              2 participants, files auto-delete after 48h.
- *  - SELF_HOST free. User's own LiveKit + R2 keys (Settings). No limits, no
- *              watermark, never metered. Derived: DEMO/PRO user with an
- *              enabled, validated SelfHostConfig.
+ *  - SELF_HOST one-time license (Polar). User's own LiveKit + R2 keys
+ *              (Settings). No limits, no watermark, never metered. Derived:
+ *              licensed user with an enabled, validated SelfHostConfig (the
+ *              switch can only be turned on while licensed; a refund turns
+ *              it off).
  *  - PRO       $15/mo on our keys. 20 hrs/month hard cap, 4K, 48kHz,
  *              multitrack, no watermark, cloud backup opt-in per session,
  *              30-day retention.

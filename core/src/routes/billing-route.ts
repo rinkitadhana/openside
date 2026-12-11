@@ -1,10 +1,11 @@
 import express, { type Request, type Response } from "express";
+import { prisma } from "../db/index.ts";
 import type { AuthenticatedRequest } from "../middlewares/auth-middleware.ts";
 import { authMiddleware } from "../middlewares/auth-middleware.ts";
 import { findOrCreateUser } from "../services/auth-service.ts";
 import {
+	createCheckout,
 	createCustomerPortal,
-	createProCheckout,
 	processPolarWebhook,
 	verifyPolarWebhook,
 } from "../services/polar-service.ts";
@@ -64,7 +65,24 @@ router.post(
 				return;
 			}
 			const user = await findOrCreateUser(req.user);
-			const url = await createProCheckout(user);
+			const product = req.body?.product === "selfhost" ? "selfhost" : "pro";
+			const licensed =
+				product === "selfhost" &&
+				(
+					await prisma.user.findUnique({
+						where: { id: user.id },
+						select: { selfHostLicensedAt: true },
+					})
+				)?.selfHostLicensedAt;
+			if (licensed) {
+				res.status(409).json({
+					success: false,
+					data: null,
+					message: "You already own the self-host license!",
+				});
+				return;
+			}
+			const url = await createCheckout(user, product);
 			res
 				.status(200)
 				.json({ success: true, data: { url }, message: "Checkout created!" });

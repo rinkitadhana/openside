@@ -1,4 +1,5 @@
 import { memo, type ComponentProps } from "react";
+import { isAxiosError } from "axios";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@clerk/react";
 import { Loader2 } from "lucide-react";
@@ -6,7 +7,7 @@ import { BsFillRecordCircleFill } from "react-icons/bs";
 
 import { Button } from "@/components/shared/ui/button";
 import type { AuthMode } from "@/components/auth/AuthModal";
-import { useCreateCheckout } from "@/hooks/useUsage";
+import { type CheckoutProduct, useCreateCheckout } from "@/hooks/useUsage";
 import { isMarketingPreview } from "@/lib/marketingPreview";
 import { toast } from "@/lib/toast";
 
@@ -128,16 +129,16 @@ export const StartRecordingCTA = isMarketingPreview
 
 // The pricing-card button. Reads Clerk auth itself so the check stays isolated
 // from the rest of the landing page. Signed out → open the auth modal. Signed in
-// → Pro starts a Polar checkout, everything else goes to the dashboard.
+// → Pro / Self-host start a Polar checkout, everything else goes to the dashboard.
 const AuthenticatedPricingCTA = memo(
   ({
     label,
-    isPro,
+    product,
     className,
     onOpenAuth,
   }: {
     label: string;
-    isPro: boolean;
+    product?: CheckoutProduct;
     className: string;
     onOpenAuth: OpenAuth;
   }) => {
@@ -151,13 +152,19 @@ const AuthenticatedPricingCTA = memo(
         onOpenAuth("signup");
         return;
       }
-      if (isPro) {
-        checkout.mutate(undefined, {
+      if (product) {
+        checkout.mutate(product, {
           onSuccess: (url) => {
             window.location.href = url;
           },
-          onError: () =>
-            toast.error("Couldn't start checkout. Try again in a moment."),
+          onError: (error) => {
+            // Already owns the self-host license - send them to set it up.
+            if (isAxiosError(error) && error.response?.status === 409) {
+              navigate("/dashboard/settings?section=selfhost");
+              return;
+            }
+            toast.error("Couldn't start checkout. Try again in a moment.");
+          },
         });
         return;
       }

@@ -14,12 +14,18 @@ import {
 	resolveSessionOwner,
 } from "../services/usage-service.ts";
 
-function serializeUsage(usage: UsageSnapshot, subscribed = false) {
+function serializeUsage(
+	usage: UsageSnapshot,
+	subscribed = false,
+	selfHostLicensed = false,
+) {
 	return {
 		plan: usage.plan,
 		// Paying for Pro - true even while recording on their own keys
 		// (plan "selfhost"), so the client can still offer billing management.
 		subscribed,
+		// Owns the one-time self-host license.
+		self_host_licensed: selfHostLicensed,
 		used: usage.used,
 		limit: usage.limit,
 		remaining: usage.remaining,
@@ -46,14 +52,18 @@ export async function getUsageController(
 		}
 
 		const user = await findOrCreateUser(req.user);
-		const [usage, subscribed] = await Promise.all([
+		const [usage, subscribed, license] = await Promise.all([
 			getUsage(user.id),
 			hasActiveSubscription(user.id),
+			prisma.user.findUnique({
+				where: { id: user.id },
+				select: { selfHostLicensedAt: true },
+			}),
 		]);
 
 		res.status(200).json({
 			success: true,
-			data: serializeUsage(usage, subscribed),
+			data: serializeUsage(usage, subscribed, !!license?.selfHostLicensedAt),
 			message: "Usage retrieved successfully!",
 		});
 	} catch (error: unknown) {

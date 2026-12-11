@@ -10,6 +10,8 @@ export interface Usage {
   plan: "demo" | "pro" | "selfhost";
   /** Paying for Pro - stays true while recording on their own keys. */
   subscribed: boolean;
+  /** Owns the one-time self-host license. */
+  self_host_licensed: boolean;
   used: number;
   limit: number | null;
   remaining: number | null;
@@ -77,11 +79,14 @@ export const sendUsageHeartbeat = async (
   return data.data;
 };
 
+export type CheckoutProduct = "pro" | "selfhost";
+
 export const useCreateCheckout = () =>
   useMutation({
-    mutationFn: async () => {
+    mutationFn: async (product: CheckoutProduct = "pro") => {
       const { data } = await api.post<{ data: { url: string } }>(
         "/billing/checkout",
+        { product },
       );
       return data.data.url;
     },

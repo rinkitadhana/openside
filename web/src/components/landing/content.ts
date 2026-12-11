@@ -233,10 +233,11 @@ export const pricingPlans = [
   },
   {
     name: "Self-host",
-    price: "Free",
-    priceSuffix: "",
+    price: "$14.99",
+    originalPrice: "$39.99",
+    priceSuffix: "one-time",
     description:
-      "Unlimited and free when you run it on your own LiveKit and R2 keys.",
+      "Pay once, then record unlimited on your own LiveKit and R2 keys.",
     features: [
       "Up to 4K recording",
       "48kHz audio",
@@ -249,7 +250,7 @@ export const pricingPlans = [
       "Screen recorder",
       "Upload videos with share links",
     ],
-    cta: "Get started",
+    cta: "Buy self-host",
     featured: false,
   },
 ];
