@@ -372,6 +372,13 @@ export default function usePcmCapture({
         clockRef.current = options.clock ?? (() => performance.now());
         pausedRef.current = options.paused ?? false;
 
+        emittedSamplesRef.current = 0;
+        seqRef.current = 0;
+        framesRef.current = [];
+        pendingSamplesRef.current = 0;
+        chunkOffsetRef.current = null;
+        pendingBreakRef.current = null;
+
         const stream = await openStream(options);
         if (attempt !== startAttemptRef.current) {
           for (const track of stream.getTracks()) track.stop();
@@ -417,13 +424,6 @@ export default function usePcmCapture({
         sink.gain.value = 0;
         node.connect(sink).connect(ctx.destination);
         sinkRef.current = sink;
-
-        emittedSamplesRef.current = 0;
-        seqRef.current = 0;
-        framesRef.current = [];
-        pendingSamplesRef.current = 0;
-        chunkOffsetRef.current = null;
-        pendingBreakRef.current = null;
 
         const flushThreshold = Math.round(
           FLUSH_INTERVAL_SECONDS * ctx.sampleRate,

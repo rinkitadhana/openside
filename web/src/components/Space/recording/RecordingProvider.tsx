@@ -573,8 +573,13 @@ const RecordingProvider = ({
   return (
     <RecordingContext.Provider value={value}>
       {children}
-      {canControl && recordingState === "recording" && !manager.isPaused && manager.sessionId && (
-        <HostRecordingWarnings sessionId={manager.sessionId} />
+      {canControl && spaceId && recordingState === "recording" && !manager.isPaused && manager.sessionId && (
+        <HostRecordingWarnings
+          key={manager.sessionId}
+          spaceId={spaceId}
+          sessionId={manager.sessionId}
+          canVerifyUploads={!!me}
+        />
       )}
       {needsAudioTap && (
         <PcmRecoveryPrompt

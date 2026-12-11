@@ -1,13 +1,18 @@
 import { useConnectionState, useLocalParticipant, useParticipants } from "@livekit/components-react";
-import { ConnectionState, RoomEvent } from "livekit-client";
+import { ConnectionState, RoomEvent, Track } from "livekit-client";
 import { useEffect } from "react";
 import type { PcmCaptureState } from "@/hooks/usePcmCapture";
+import { useRecordingHealth } from "@/hooks/useRecordingHealth";
 
 const AUDIO_RECOVERY_ATTRIBUTE = "recordingAudioRecovery";
 const RECOVERY_EVENTS = [
   RoomEvent.ParticipantAttributesChanged,
   RoomEvent.TrackMuted,
   RoomEvent.TrackUnmuted,
+  RoomEvent.TrackPublished,
+  RoomEvent.TrackUnpublished,
+  RoomEvent.LocalTrackPublished,
+  RoomEvent.LocalTrackUnpublished,
 ];
 
 export function useReportAudioRecovery(sessionId: string | null, state: PcmCaptureState) {
@@ -25,8 +30,17 @@ export function useReportAudioRecovery(sessionId: string | null, state: PcmCaptu
   }, [connectionState, localParticipant, value]);
 }
 
-export function HostRecordingWarnings({ sessionId }: { sessionId: string }) {
+export function HostRecordingWarnings({
+  spaceId,
+  sessionId,
+  canVerifyUploads,
+}: {
+  spaceId: string;
+  sessionId: string;
+  canVerifyUploads: boolean;
+}) {
   const participants = useParticipants({ updateOnlyOn: RECOVERY_EVENTS });
+  const health = useRecordingHealth(spaceId, sessionId, canVerifyUploads);
   const prefix = `${sessionId}:`;
   const warnings = participants.flatMap((participant) => {
     if (!participant.isMicrophoneEnabled) return [];
@@ -47,11 +61,29 @@ export function HostRecordingWarnings({ sessionId }: { sessionId: string }) {
     }
   });
 
+  const audioWarnings = new Set(warnings.map(({ id }) => id));
+  const participantsByIdentity = new Map(participants.map((participant) => [participant.identity, participant]));
+  const uploadWarnings = (health.data ?? []).flatMap(({ identity, kind, reason }) => {
+    const participant = participantsByIdentity.get(identity);
+    if (!participant || (kind === "audio" && audioWarnings.has(identity))) return [];
+    const source = kind === "audio" ? Track.Source.Microphone
+      : kind === "camera" ? Track.Source.Camera : Track.Source.ScreenShare;
+    const track = participant.getTrackPublication(source);
+    if (!track || track.isMuted) return [];
+    const name = participant.name || "A participant";
+    const label = kind === "screen" ? "screen share" : kind;
+    const message = reason === "no-chunks" ? "no recording chunks received" : "recording uploads have stalled";
+    return [{ id: `${identity}:${kind}`, text: `${name} (${label}): ${message}.` }];
+  });
+  const allWarnings = [...warnings, ...uploadWarnings];
+
   return (
     <div role="status" className="pointer-events-none fixed inset-x-4 top-16 z-30 mx-auto max-w-md">
-      {warnings.length > 0 && (
-        <ul className="space-y-1 rounded-lg border border-amber-500/50 bg-background p-3 text-sm text-foreground">
-          {warnings.map(({ id, text }) => <li key={id}>{text}</li>)}
+      {(allWarnings.length > 0 || health.isError || !canVerifyUploads) && (
+        <ul className="pointer-events-auto max-h-[35dvh] space-y-1 overflow-y-auto rounded-lg border border-amber-500/50 bg-background p-3 text-sm text-foreground">
+          {allWarnings.map(({ id, text }) => <li key={id}>{text}</li>)}
+          {!canVerifyUploads && <li>Sign in to verify recording uploads.</li>}
+          {health.isError && <li>Unable to verify recording uploads right now.</li>}
         </ul>
       )}
     </div>
