@@ -18,6 +18,7 @@ import {
   PricingSection,
   PrivacySection,
   SponsorsSection,
+  TestimonialsSection,
   UseCasesSection,
 } from "@/components/landing/sections";
 
@@ -93,6 +94,8 @@ const LandingPage = () => {
       <PrivacySection />
       <SectionDivider />
       <HowItWorksSection />
+      <SectionDivider />
+      <TestimonialsSection />
       <SectionDivider />
       <SponsorsSection />
       <SectionDivider />

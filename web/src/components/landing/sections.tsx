@@ -20,6 +20,7 @@ import {
   selfHostPoints,
   sponsorUrl,
   sponsors,
+  testimonials,
   useCases,
 } from "@/components/landing/content";
 
@@ -432,6 +433,53 @@ const SponsorPicker = () => {
     </div>
   );
 };
+
+export const TestimonialsSection = () => (
+  <Section id="testimonials">
+    <SectionHeading
+      eyebrow="Testimonials"
+      title="What people are saying."
+      description="Straight from the people recording with Openside."
+    />
+    <div className="mt-10 flex flex-wrap justify-center gap-6">
+      {testimonials.map((t) => (
+        <figure
+          key={t.url}
+          className="flex w-full flex-col rounded-2xl bg-foreground/[0.045] p-6 sm:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1rem)]"
+        >
+          <blockquote className="text-[0.9375rem] leading-7 text-foreground/80">
+            “{t.quote}”
+          </blockquote>
+          <figcaption className="mt-auto flex items-center gap-3 pt-6">
+            <img
+              src={t.avatar}
+              alt=""
+              loading="lazy"
+              className="size-10 shrink-0 rounded-full bg-white object-cover"
+            />
+            <div className="min-w-0">
+              <p className="font-bricolage truncate text-sm font-semibold text-foreground">
+                {t.name}
+              </p>
+              <p className="truncate text-xs text-foreground/50">
+                @{t.handle}
+              </p>
+            </div>
+            <a
+              href={t.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`View ${t.name}'s post on X`}
+              className="ml-auto flex size-8 items-center justify-center rounded-md text-foreground/50 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+            >
+              <FaXTwitter className="size-4" />
+            </a>
+          </figcaption>
+        </figure>
+      ))}
+    </div>
+  </Section>
+);
 
 export const SponsorsSection = () => (
   <Section id="sponsors">

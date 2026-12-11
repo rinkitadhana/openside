@@ -283,6 +283,18 @@ export const pricingPlans = [
   },
 ];
 
+// Real posts from people using Openside. Quote them as written.
+export const testimonials = [
+  {
+    name: "momo",
+    handle: "random_noob33",
+    avatar: "/img/testimonials/random_noob33.jpg",
+    quote:
+      "This is soo good. Gonna use this for all my online meets now🔥🔥 great product",
+    url: "https://x.com/random_noob33/status/2131325248264085958",
+  },
+];
+
 export const sponsorUrl = "https://github.com/sponsors/rinkitadhana";
 export const discordInviteUrl = "https://discord.gg/chWCvASzP";
 
