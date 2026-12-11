@@ -68,15 +68,6 @@
   --info: #38bdf8;
 }
 
-/* Fills a use-case progress segment on the landing page. */
-@keyframes usecase-progress {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
 
 /* Hero entrance on the home page, the only entrance animation on the
    marketing pages. Plain CSS so it plays as soon as the

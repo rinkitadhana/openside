@@ -1,29 +1,43 @@
 // Copy and data shared by the marketing pages.
 
 import {
+  BookOpen,
   Briefcase,
   Bug,
   Captions,
-  Radio,
-  ScrollText,
+  Clapperboard,
   Code2,
   EyeOff,
+  GraduationCap,
+  Handshake,
   Headphones,
+  HeartHandshake,
+  Inbox,
   KeyRound,
   Layers,
   Lock,
+  Megaphone,
   MessageSquareQuote,
   MessagesSquare,
   Mic,
+  Mic2,
   Monitor,
+  MonitorPlay,
   Podcast,
   Presentation,
+  Radio,
+  Rocket,
+  Scissors,
+  ScrollText,
+  Search,
+  Send,
   Server,
   Share2,
-  Scissors,
   ShieldCheck,
   UploadCloud,
+  UserCheck,
   Users,
+  Users2,
 } from "lucide-react";
 
 export const features = [
@@ -77,63 +91,32 @@ export const features = [
   },
 ];
 
+// Short labels only - people scan this, they don't read it.
 export const useCases = [
-  {
-    icon: Podcast,
-    title: "Podcasts",
-    description:
-      "Multi-host remote podcasts with a studio-quality track for every guest. Edit the episode in the browser, add captions, and stream it live to YouTube or Twitch.",
-    image: "/img/landing/usecase-podcasts.jpg",
-  },
-  {
-    icon: MessagesSquare,
-    title: "Interviews",
-    description:
-      "Video interviews and panel discussions, recorded locally so a bad connection never ruins the take. Get a transcript of every answer and cut straight from the text.",
-    image: "/img/landing/usecase-interviews.jpg",
-  },
-  {
-    icon: MessageSquareQuote,
-    title: "Testimonials",
-    description:
-      "Record high-quality testimonials from your users. They join from a link, read from the teleprompter if they need to, and every take is captured locally in full quality.",
-    image: "/img/landing/usecase-testimonials.jpg",
-  },
-  {
-    icon: Presentation,
-    title: "Product demos & tutorials",
-    description:
-      "Loom-style screen recordings for walkthroughs, onboarding, and course content. Stay on script with the teleprompter, then trim and caption it in the editor.",
-    image: "/img/landing/usecase-demos.jpg",
-  },
-  {
-    icon: Briefcase,
-    title: "Client & consulting calls",
-    description:
-      "Record sessions with clients or stakeholders, then share a private link with a searchable transcript when it's ready.",
-    image: "/img/landing/usecase-client-calls.jpg",
-  },
-  {
-    icon: Bug,
-    title: "Bug reports & async updates",
-    description:
-      "A quick screen recording that replaces a status meeting or a hard-to-explain bug. Teammates can leave comments right on the link.",
-    image: "/img/landing/usecase-bug-reports.jpg",
-  },
-  {
-    icon: Users,
-    title: "Team meetings",
-    description:
-      "Keep a record of standups and all-hands, with separate tracks and a transcript so you can find who said what. Stream the all-hands live if you need to.",
-    image: "/img/landing/usecase-team-meetings.jpg",
-  },
-  {
-    icon: Headphones,
-    title: "Voiceover & audio-only",
-    description:
-      "Just need audio? Record clean, uncompressed WAV, then edit, clean up the noise, and export WAV or MP3 without touching video.",
-    image: "/img/landing/usecase-voiceover.jpg",
-  },
+  { icon: Podcast, title: "Podcasts" },
+  { icon: MessagesSquare, title: "Interviews" },
+  { icon: Radio, title: "Livestreams" },
+  { icon: Presentation, title: "Webinars" },
+  { icon: Mic2, title: "Talk shows" },
+  { icon: Users2, title: "Panels" },
+  { icon: MessageSquareQuote, title: "Testimonials" },
+  { icon: Inbox, title: "Guest submissions" },
+  { icon: MonitorPlay, title: "Product demos" },
+  { icon: GraduationCap, title: "Courses" },
+  { icon: BookOpen, title: "Tutorials" },
+  { icon: Rocket, title: "Onboarding" },
+  { icon: Clapperboard, title: "Social clips" },
+  { icon: ScrollText, title: "Scripted videos" },
+  { icon: Briefcase, title: "Client calls" },
+  { icon: Handshake, title: "Sales calls" },
+  { icon: Search, title: "User research" },
+  { icon: UserCheck, title: "Hiring" },
+  { icon: HeartHandshake, title: "Coaching" },
+  { icon: Bug, title: "Bug reports" },
+  { icon: Send, title: "Async updates" },
+  { icon: Users, title: "Team meetings" },
+  { icon: Megaphone, title: "All-hands" },
+  { icon: Headphones, title: "Voiceovers" },
 ];
 
 export const faqs = [
@@ -319,4 +302,3 @@ export const sponsors: {
   };
 }[] = [];
 
-export type UseCase = (typeof useCases)[number];

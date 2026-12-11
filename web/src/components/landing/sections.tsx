@@ -11,7 +11,6 @@ import { useOpenAuth } from "@/components/landing/MarketingLayout";
 import { featureDemos } from "@/components/landing/FeatureDemos";
 import HowItWorksDiagram from "@/components/landing/HowItWorksDiagram";
 import JsonLd from "@/components/landing/JsonLd";
-import UseCasesShowcase from "@/components/landing/UseCasesShowcase";
 import {
   discordInviteUrl,
   faqs as defaultFaqs,
@@ -211,11 +210,21 @@ export const UseCasesSection = () => (
     <SectionHeading
       eyebrow="Use cases"
       title="Built for how you actually work."
-      description="From solo creators to compliance-sensitive teams, here is who records with Openside."
+      description="From solo creators to whole teams, here is what people record with Openside."
     />
-    <div>
-      <UseCasesShowcase items={useCases} />
-    </div>
+    <ul className="mt-10 flex flex-wrap gap-2.5">
+      {useCases.map(({ icon: Icon, title }) => (
+        <li
+          key={title}
+          className="flex items-center gap-2.5 rounded-xl bg-foreground/[0.045] py-2 pr-4 pl-2 text-[0.9375rem] font-medium text-foreground/85"
+        >
+          <span className="flex size-8 items-center justify-center rounded-lg bg-(--landing-brand-tint)/45 text-(--landing-brand-text)">
+            <Icon className="size-4" />
+          </span>
+          {title}
+        </li>
+      ))}
+    </ul>
   </Section>
 );
 
