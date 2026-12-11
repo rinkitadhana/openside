@@ -499,12 +499,12 @@ export const TestimonialsSection = () => (
             {testimonialColumns(count)[col].map((t) => (
               <figure
                 key={t.url}
-                className="flex flex-col rounded-2xl bg-foreground/[0.045] p-6"
+                className="flex grow flex-col rounded-2xl bg-foreground/[0.045] p-6"
               >
                 <blockquote className="whitespace-pre-line text-[0.9375rem] leading-7 text-foreground/80">
                   “{t.quote}”
                 </blockquote>
-                <figcaption className="flex items-center gap-3 pt-5">
+                <figcaption className="mt-auto flex items-center gap-3 pt-5">
                   <img
                     src={t.avatar}
                     alt=""
