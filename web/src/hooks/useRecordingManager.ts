@@ -45,7 +45,10 @@ import useLocalRecording, {
   type RecordingMetadata,
 } from "./useLocalRecording";
 import useChunkUploader from "./useChunkUploader";
-import usePcmCapture, { type PcmChunkMeta } from "./usePcmCapture";
+import usePcmCapture, {
+  type PcmCaptureState,
+  type PcmChunkMeta,
+} from "./usePcmCapture";
 import {
   useStartRecordingSession,
   useStopRecordingSession,
@@ -143,6 +146,8 @@ interface UseRecordingManagerOptions {
 }
 
 interface UseRecordingManagerReturn {
+  pcmCaptureState: PcmCaptureState;
+  resumePcmFromGesture: () => void;
   recordingState: RecordingState;
   isRecording: boolean;
   /** The take is paused for everyone (recordingState stays "recording"). */
@@ -1824,6 +1829,8 @@ export default function useRecordingManager(
   }, [recordingState, isHost, sessionId]);
 
   return {
+    pcmCaptureState: pcmCapture.captureState,
+    resumePcmFromGesture: pcmCapture.resumeFromGesture,
     recordingState,
     isRecording: recordingState === "recording",
     isPaused: optimisticPaused ?? isPaused,

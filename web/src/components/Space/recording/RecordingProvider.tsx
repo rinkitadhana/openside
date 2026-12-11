@@ -34,6 +34,7 @@ import { useEntitlements } from "@/hooks/useUsage";
 import { useGetMe } from "@/hooks/useUserQuery";
 import type { RecordingSessionStatus } from "@/types/recordingTypes";
 import CountdownOverlay from "./CountdownOverlay";
+import PcmRecoveryPrompt from "./PcmRecoveryPrompt";
 
 /** Another participant's post-stop upload, as last reported over the socket. */
 export interface ParticipantUpload {
@@ -45,6 +46,7 @@ export interface ParticipantUpload {
 }
 
 interface RecordingContextValue {
+  isAudioStarting: boolean;
   recordingState: RecordingState;
   /** True while a recording is active anywhere in its lifecycle. */
   isActive: boolean;
@@ -499,8 +501,17 @@ const RecordingProvider = ({
     [uploadsBySession, recordingSessionId],
   );
 
+  const showAudioStatus =
+    recordingState === "recording" && !manager.isPaused && isMicrophoneEnabled;
+  const needsAudioTap =
+    showAudioStatus &&
+    (manager.pcmCaptureState === "needs-start" ||
+      manager.pcmCaptureState === "needs-resume");
+  const isAudioStarting = showAudioStatus && manager.pcmCaptureState === "starting";
+
   const value = useMemo<RecordingContextValue>(
     () => ({
+      isAudioStarting,
       recordingState: manager.recordingState,
       isActive,
       isPaused: manager.isPaused,
@@ -540,6 +551,7 @@ const RecordingProvider = ({
     }),
     [
       manager,
+      isAudioStarting,
       isActive,
       uploadProgress,
       participantUploads,
@@ -556,6 +568,13 @@ const RecordingProvider = ({
   return (
     <RecordingContext.Provider value={value}>
       {children}
+      {needsAudioTap && (
+        <PcmRecoveryPrompt
+          key={manager.sessionId}
+          interrupted={manager.pcmCaptureState === "needs-resume"}
+          onResume={manager.resumePcmFromGesture}
+        />
+      )}
       {manager.recordingState === "countdown" && (
         <CountdownOverlay value={manager.countdownValue} />
       )}

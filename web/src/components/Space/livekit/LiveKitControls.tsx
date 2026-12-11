@@ -1628,6 +1628,11 @@ const LiveKitControls = ({
         >
           {formatRecordingDuration(recording.recordingDurationMs)}
         </span>
+        {recording.isAudioStarting && (
+          <span role="status" className="text-xs text-fg-muted">
+            Starting audio…
+          </span>
+        )}
         {showUpload && (
           <>
             <span className="mx-0.5 h-5 w-px bg-foreground/20" />

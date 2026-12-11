@@ -40,7 +40,14 @@
  * never happened, just like the video's.
  */
 
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
+
+export type PcmCaptureState =
+  | "idle"
+  | "starting"
+  | "needs-start"
+  | "needs-resume"
+  | "capturing";
 
 export interface PcmChunkMeta {
   sequenceNumber: number;
@@ -79,6 +86,8 @@ interface PcmCaptureStartOptions extends PcmSource {
 }
 
 interface UsePcmCaptureReturn {
+  captureState: PcmCaptureState;
+  resumeFromGesture: () => void;
   /** Open a dedicated mic stream and begin capturing the requested PCM master. */
   start: (options?: PcmCaptureStartOptions) => Promise<void>;
   /** Flush the final partial chunk, tear down the graph, and close the context. */
@@ -137,7 +146,27 @@ export default function usePcmCapture({
   const deviceIdRef = useRef<string | undefined>(undefined);
   const constraintsRef = useRef<MediaTrackConstraints>({});
   const mutedRef = useRef(false);
-  const resumeListenerRef = useRef<(() => void) | null>(null);
+  const startAttemptRef = useRef(0);
+  const hasCapturedRef = useRef(false);
+  const captureStateRef = useRef<PcmCaptureState>("idle");
+  const [captureState, setCaptureState] = useState<PcmCaptureState>("idle");
+
+  const publishCaptureState = useCallback((next: PcmCaptureState) => {
+    if (captureStateRef.current === next) return;
+    captureStateRef.current = next;
+    setCaptureState(next);
+  }, []);
+
+  const resumeFromGesture = useCallback(() => {
+    const ctx = ctxRef.current;
+    if (!ctx || ctx.state === "closed") return;
+    // Call resume within the gesture, before any async work.
+    void ctx.resume().catch(() => {
+      if (ctxRef.current === ctx && ctx.state !== "running") {
+        publishCaptureState(hasCapturedRef.current ? "needs-resume" : "needs-start");
+      }
+    });
+  }, [publishCaptureState]);
 
   // Accumulated Float32 frames pending flush.
   const framesRef = useRef<Float32Array[]>([]);
@@ -295,23 +324,23 @@ export default function usePcmCapture({
     for (const track of streamRef.current?.getTracks() ?? []) {
       track.stop();
     }
-    if (resumeListenerRef.current) {
-      window.removeEventListener("pointerdown", resumeListenerRef.current);
-      window.removeEventListener("keydown", resumeListenerRef.current);
-      resumeListenerRef.current = null;
-    }
-    await ctxRef.current?.close().catch(() => undefined);
+    const ctx = ctxRef.current;
+    if (ctx) ctx.onstatechange = null;
     nodeRef.current = null;
     sourceRef.current = null;
     sinkRef.current = null;
     streamRef.current = null;
     ctxRef.current = null;
+    await ctx?.close().catch(() => undefined);
   }, []);
 
   const start = useCallback(
     async (options: PcmCaptureStartOptions = {}) => {
       if (runningRef.current) return;
+      const attempt = ++startAttemptRef.current;
       runningRef.current = true;
+      hasCapturedRef.current = false;
+      publishCaptureState("starting");
 
       try {
         // The PCM master owns its own DSP controls, completely separate from
@@ -330,6 +359,11 @@ export default function usePcmCapture({
         pausedRef.current = options.paused ?? false;
 
         const stream = await openStream(options);
+        if (attempt !== startAttemptRef.current) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
+        streamRef.current = stream;
 
         const ctx = new AudioContext({
           sampleRate: options.sampleRate ?? 48000,
@@ -337,22 +371,24 @@ export default function usePcmCapture({
         });
         ctxRef.current = ctx;
 
-        // Created outside a click (the countdown fires it), so the autoplay
-        // policy can leave it suspended - which would capture nothing at all.
-        if (ctx.state === "suspended") {
-          await ctx.resume().catch(() => undefined);
-        }
-        if (ctx.state === "suspended") {
-          const resume = () => void ctx.resume().catch(() => undefined);
-          resumeListenerRef.current = resume;
-          window.addEventListener("pointerdown", resume);
-          window.addEventListener("keydown", resume);
-          console.warn(
-            "[PcmCapture] audio context is suspended until the next click/keypress",
+        const syncContextState = () => {
+          if (ctxRef.current !== ctx || ctx.state === "closed") return;
+          publishCaptureState(
+            ctx.state === "running"
+              ? "starting"
+              : hasCapturedRef.current
+                ? "needs-resume"
+                : "needs-start",
           );
-        }
+        };
+        ctx.onstatechange = syncContextState;
+        syncContextState();
+        // Autoplay can leave resume() pending until a user gesture. Let the
+        // worklet finish setting up and report the blocked state independently.
+        if (ctx.state === "suspended") resumeFromGesture();
 
         await ctx.audioWorklet.addModule("/pcm-worklet.js");
+        if (attempt !== startAttemptRef.current) return;
 
         const node = new AudioWorkletNode(ctx, "pcm-worklet");
         nodeRef.current = node;
@@ -375,8 +411,11 @@ export default function usePcmCapture({
           FLUSH_INTERVAL_SECONDS * ctx.sampleRate,
         );
         node.port.onmessage = (event) => {
-          if (pausedRef.current) return;
+          if (pausedRef.current || ctx.state !== "running") return;
           const ch = event.data as Float32Array;
+          if (ch.length === 0) return;
+          hasCapturedRef.current = true;
+          publishCaptureState("capturing");
           const now = clockRef.current();
           framesRef.current.push(ch);
           pendingSamplesRef.current += ch.length;
@@ -423,7 +462,9 @@ export default function usePcmCapture({
 
         connectStream(stream);
       } catch (err) {
+        if (attempt !== startAttemptRef.current) return;
         runningRef.current = false;
+        publishCaptureState("idle");
         const error = err instanceof Error ? err : new Error(String(err));
         console.error("[PcmCapture] start failed:", error);
         onError?.(error);
@@ -431,12 +472,22 @@ export default function usePcmCapture({
         await teardown();
       }
     },
-    [connectStream, flush, onError, openStream, splitAtBreak, teardown],
+    [
+      connectStream,
+      flush,
+      onError,
+      openStream,
+      publishCaptureState,
+      resumeFromGesture,
+      splitAtBreak,
+      teardown,
+    ],
   );
 
   const switchDevice = useCallback(
     async (source: PcmSource) => {
-      if (!runningRef.current || !ctxRef.current) return;
+      const ctx = ctxRef.current;
+      if (!runningRef.current || !ctx || !nodeRef.current) return;
       // A processed call track (noise filter) reports no device - keep the
       // mic we have rather than falling back to the system default.
       if (!isIos() && (!source.audioId || source.audioId === deviceIdRef.current)) {
@@ -444,7 +495,7 @@ export default function usePcmCapture({
       }
       try {
         const stream = await openStream(source);
-        if (!runningRef.current) {
+        if (ctxRef.current !== ctx || !runningRef.current) {
           for (const track of stream.getTracks()) track.stop();
           return;
         }
@@ -484,6 +535,8 @@ export default function usePcmCapture({
   const stop = useCallback(async () => {
     if (!runningRef.current && !ctxRef.current) return;
     runningRef.current = false;
+    startAttemptRef.current += 1;
+    publishCaptureState("idle");
 
     // Flush the final partial chunk BEFORE tearing anything down.
     try {
@@ -493,12 +546,14 @@ export default function usePcmCapture({
     }
 
     await teardown();
-  }, [flushAll, teardown]);
+  }, [flushAll, publishCaptureState, teardown]);
 
   const getChunkCount = useCallback(() => seqRef.current, []);
   const isRunning = useCallback(() => runningRef.current, []);
 
   return {
+    captureState,
+    resumeFromGesture,
     start,
     stop,
     switchDevice,
