@@ -441,7 +441,31 @@ const estimateTestimonialHeight = (quote: string, columns: number) => {
   return 48 + 60 + lines * 28 + 16; // padding, caption, text, gap
 };
 
+// Hand-balanced desktop layout (by handle): strongest posts on the top row,
+// column ends staggered like the tops. Unlisted handles fall back to greedy.
+const DESKTOP_TESTIMONIAL_COLUMNS = [
+  ["AbhinavXJ", "grimcodes", "SakshiSugandhi", "Haster18_"],
+  ["random_noob33", "maheshn_dev", "NyamaStay", "SaidAitmbarek", "whysooharsh"],
+  [
+    "AlokPandey37305",
+    "manishkumar_dev",
+    "rutu_3",
+    "mrterrycarson",
+    "101xanshu",
+  ],
+];
+
 const testimonialColumns = (count: number) => {
+  if (count === 3) {
+    const byHandle = new Map(testimonials.map((t) => [t.handle, t]));
+    const placed = DESKTOP_TESTIMONIAL_COLUMNS.map((handles) =>
+      handles.flatMap((h) => byHandle.get(h) ?? []),
+    );
+    const listed = new Set(DESKTOP_TESTIMONIAL_COLUMNS.flat());
+    const extra = testimonials.filter((t) => !listed.has(t.handle));
+    extra.forEach((t, i) => placed[i % 3].push(t));
+    return placed;
+  }
   const heights = [...TESTIMONIAL_OFFSETS[count]];
   const columns: (typeof testimonials)[number][][] = heights.map(() => []);
   for (const t of testimonials) {
