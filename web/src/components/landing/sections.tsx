@@ -447,10 +447,10 @@ const DESKTOP_TESTIMONIAL_COLUMNS = [
   ["AbhinavXJ", "grimcodes", "SakshiSugandhi", "rutu_3", "whysooharsh"],
   [
     "random_noob33",
-    "maheshn_dev",
     "manishkumar_dev",
     "SaidAitmbarek",
     "101xanshu",
+    "maheshn_dev",
   ],
   ["AlokPandey37305", "Haster18_", "NyamaStay", "mrterrycarson"],
 ];
