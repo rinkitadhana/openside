@@ -82,56 +82,56 @@ export const useCases = [
     icon: Podcast,
     title: "Podcasts",
     description:
-      "Multi-host remote podcasts with a separate, studio-quality track for every guest.",
+      "Multi-host remote podcasts with a studio-quality track for every guest. Edit the episode in the browser, add captions, and stream it live to YouTube or Twitch.",
     image: "/img/landing/usecase-podcasts.jpg",
   },
   {
     icon: MessagesSquare,
     title: "Interviews",
     description:
-      "Video interviews and panel discussions, recorded locally so a bad connection never ruins the take.",
+      "Video interviews and panel discussions, recorded locally so a bad connection never ruins the take. Get a transcript of every answer and cut straight from the text.",
     image: "/img/landing/usecase-interviews.jpg",
   },
   {
     icon: MessageSquareQuote,
     title: "Testimonials",
     description:
-      "Record high-quality testimonials from your users. They join from a link, and every take is captured locally in full quality.",
+      "Record high-quality testimonials from your users. They join from a link, read from the teleprompter if they need to, and every take is captured locally in full quality.",
     image: "/img/landing/usecase-testimonials.jpg",
   },
   {
     icon: Presentation,
     title: "Product demos & tutorials",
     description:
-      "Loom-style screen recordings for walkthroughs, onboarding, and course content.",
+      "Loom-style screen recordings for walkthroughs, onboarding, and course content. Stay on script with the teleprompter, then trim and caption it in the editor.",
     image: "/img/landing/usecase-demos.jpg",
   },
   {
     icon: Briefcase,
     title: "Client & consulting calls",
     description:
-      "Record sessions with clients or stakeholders and share a private link when it's ready.",
+      "Record sessions with clients or stakeholders, then share a private link with a searchable transcript when it's ready.",
     image: "/img/landing/usecase-client-calls.jpg",
   },
   {
     icon: Bug,
     title: "Bug reports & async updates",
     description:
-      "A quick screen recording that replaces a status meeting or a hard-to-explain bug.",
+      "A quick screen recording that replaces a status meeting or a hard-to-explain bug. Teammates can leave comments right on the link.",
     image: "/img/landing/usecase-bug-reports.jpg",
   },
   {
     icon: Users,
     title: "Team meetings",
     description:
-      "Keep a record of standups and all-hands, with separate tracks if you need to review who said what.",
+      "Keep a record of standups and all-hands, with separate tracks and a transcript so you can find who said what. Stream the all-hands live if you need to.",
     image: "/img/landing/usecase-team-meetings.jpg",
   },
   {
     icon: Headphones,
     title: "Voiceover & audio-only",
     description:
-      "Just need audio? Record clean, uncompressed WAV or MP3 without touching video.",
+      "Just need audio? Record clean, uncompressed WAV, then edit, clean up the noise, and export WAV or MP3 without touching video.",
     image: "/img/landing/usecase-voiceover.jpg",
   },
 ];
