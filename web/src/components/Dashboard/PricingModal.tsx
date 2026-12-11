@@ -16,6 +16,7 @@ const plans: {
   name: string;
   price: string;
   originalPrice?: string;
+  badge?: string;
   priceSuffix?: string;
   description: string;
   features: string[];
@@ -59,6 +60,7 @@ const plans: {
     name: "Self-host",
     price: "$14.99",
     originalPrice: "$39.99",
+    badge: "One-time",
     priceSuffix: "one-time",
     description: "Pay once, then record unlimited on your own LiveKit and R2 keys.",
     features: [
@@ -186,9 +188,9 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
                       Current
                     </span>
                   ) : (
-                    plan.featured && (
+                    (plan.featured || plan.badge) && (
                       <span className="rounded-full bg-brand/15 px-2.5 py-0.5 text-xs font-medium text-brand">
-                        Popular
+                        {plan.featured ? "Popular" : plan.badge}
                       </span>
                     )
                   )}

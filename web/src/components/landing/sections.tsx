@@ -537,9 +537,9 @@ export const PricingCards = () => {
             <h3 className="font-bricolage text-lg font-semibold tracking-tight">
               {plan.name}
             </h3>
-            {plan.featured && (
+            {(plan.featured || ("badge" in plan && plan.badge)) && (
               <span className="rounded-full bg-(--landing-brand-tint) px-2.5 py-1 text-xs font-medium text-(--landing-brand-text)">
-                Popular
+                {plan.featured ? "Popular" : "badge" in plan && plan.badge}
               </span>
             )}
           </div>

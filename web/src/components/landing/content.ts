@@ -235,6 +235,7 @@ export const pricingPlans = [
     name: "Self-host",
     price: "$14.99",
     originalPrice: "$39.99",
+    badge: "One-time",
     priceSuffix: "one-time",
     description:
       "Pay once, then record unlimited on your own LiveKit and R2 keys.",
