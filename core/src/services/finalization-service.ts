@@ -14,14 +14,7 @@
  */
 
 import { createReadStream, createWriteStream } from "node:fs";
-import {
-	appendFile,
-	mkdtemp,
-	readFile,
-	rm,
-	stat,
-	writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { prisma } from "../db/index.ts";
@@ -34,7 +27,6 @@ import {
 	composeAlignedMaster,
 	composeTimeline,
 	runFfmpeg,
-	startsContainer,
 } from "../lib/media-compose.ts";
 import {
 	enqueueFinalizeTrack,
@@ -48,6 +40,7 @@ import {
 	clampFps,
 	clampVideoResolution,
 } from "../lib/recording-constants.ts";
+import { downloadRecordingParts } from "../lib/recording-parts.ts";
 import {
 	describeSegmentGaps,
 	findSegmentGaps,
@@ -838,37 +831,6 @@ async function invalidateDerivedFiles(
 	);
 }
 
-/**
- * Download a track's chunks to disk in order, starting a new part at every
- * chunk that opens a fresh container stream (each recorder restart).
- */
-async function downloadParts(
-	rec: FinalizeRecordingArgs["rec"],
-	ordered: FinalizeRecordingArgs["rec"]["segments"],
-	tmpDir: string,
-): Promise<{ parts: { rawPath: string; startMs: number }[]; missing: number }> {
-	const parts: { rawPath: string; startMs: number }[] = [];
-	let current: { rawPath: string; startMs: number } | null = null;
-	let missing = 0;
-	for (const seg of ordered) {
-		const buf = await downloadChunk(seg.assetKey);
-		if (!buf) {
-			missing++;
-			continue;
-		}
-		if (!current || startsContainer(buf)) {
-			current = {
-				rawPath: path.join(tmpDir, `${rec.id}-raw-${parts.length}.bin`),
-				startMs: seg.startMs,
-			};
-			parts.push(current);
-			await writeFile(current.rawPath, Buffer.alloc(0));
-		}
-		await appendFile(current.rawPath, buf);
-	}
-	return { parts, missing };
-}
-
 interface FileMeta {
 	width: number | null;
 	height: number | null;
@@ -971,7 +933,12 @@ async function finalizeRecording({
 	}
 
 	// 1. Chunks → parts on disk (never the whole recording in memory).
-	const { parts, missing } = await downloadParts(rec, ordered, tmpDir);
+	const { parts, missing } = await downloadRecordingParts(
+		rec.id,
+		ordered,
+		tmpDir,
+		downloadChunk,
+	);
 	if (parts.length === 0) throw new Error("No chunk objects could be read");
 	// A re-run must only ever improve the master. With chunks gone (cleaned up
 	// by an older build) it would rebuild from a fraction of them - keep the
