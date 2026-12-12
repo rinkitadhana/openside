@@ -42,7 +42,11 @@ export interface ScreenStreams {
 }
 
 interface UseScreenLocalRecordingOptions {
-  onChunkReady?: (trackType: ScreenTrackType, chunk: LocalChunk) => void;
+  onChunkReady?: (
+    trackType: ScreenTrackType,
+    chunk: LocalChunk,
+    partId: number,
+  ) => void;
   onRecordingStart?: (
     metadata: Partial<Record<ScreenTrackType, RecordingMetadata>>,
   ) => void;
@@ -211,6 +215,7 @@ function stopRecorder(recorder: MediaRecorder | null): Promise<boolean> {
 }
 
 interface RecorderPart {
+  id: number;
   recorder: MediaRecorder | null;
   mimeType: string;
   /** Recorded-clock start of the chunk being captured now. */
@@ -226,7 +231,9 @@ interface RecorderPart {
 }
 
 /** A chunk waiting for its sequence number (see TrackState.held). */
-type ChunkDraft = Omit<LocalChunk, "sequenceNumber" | "timestamp">;
+type ChunkDraft = Omit<LocalChunk, "sequenceNumber" | "timestamp"> & {
+  partId: number;
+};
 
 interface TrackState {
   type: ScreenTrackType;
@@ -235,6 +242,7 @@ interface TrackState {
   source: MediaStream;
   part: RecorderPart | null;
   sequence: number;
+  nextPartId: number;
   /** Codecs that died mid-take on this track; later parts skip them. */
   failedMimes: Set<string>;
   fatalRetries: number;
@@ -356,15 +364,16 @@ export default function useScreenLocalRecording(
   // Numbers a chunk and hands it on. Sequence order is the order the
   // finalizer stitches chunks in, so it has to follow recording order.
   const deliverChunk = useCallback((track: TrackState, draft: ChunkDraft) => {
+    const { partId, ...media } = draft;
     const chunk: LocalChunk = {
-      ...draft,
+      ...media,
       sequenceNumber: track.sequence,
       timestamp: performance.now(),
     };
     track.sequence += 1;
     const sequence = track.sequence;
     setChunkCounts((prev) => ({ ...prev, [track.type]: sequence }));
-    optionsRef.current.onChunkReady?.(track.type, chunk);
+    optionsRef.current.onChunkReady?.(track.type, chunk, partId);
   }, []);
 
   const emitChunk = useCallback(
@@ -377,6 +386,7 @@ export default function useScreenLocalRecording(
       }
       const now = recordedMs();
       const draft: ChunkDraft = {
+        partId: part.id,
         blob,
         startMs: Math.max(0, part.chunkStart),
         durationMs: Math.max(0, now - part.chunkStart),
@@ -429,6 +439,7 @@ export default function useScreenLocalRecording(
       );
 
       const part: RecorderPart = {
+        id: track.nextPartId++,
         recorder: null,
         mimeType: "",
         chunkStart: recordedMs(),
@@ -627,6 +638,7 @@ export default function useScreenLocalRecording(
           source,
           part: null,
           sequence: 0,
+          nextPartId: 0,
           failedMimes: new Set(),
           fatalRetries: 0,
           chain: Promise.resolve(),
