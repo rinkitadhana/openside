@@ -19,7 +19,7 @@ import {
 	listStudioPreviewParts,
 } from "../services/studio-preview-service.ts";
 
-import { hasActiveSubscription } from "../services/entitlements-service.ts";
+import { getEntitlements } from "../services/entitlements-service.ts";
 
 export async function getStudioPreviewController(
 	req: AuthenticatedRequest,
@@ -46,10 +46,11 @@ export async function getStudioPreviewController(
 			return;
 		}
 		res.set("Cache-Control", "private, no-store");
-		if (!(await hasActiveSubscription(user.id))) {
-			res
-				.status(403)
-				.json({ success: false, message: "Studio previews require Pro" });
+		if (!(await getEntitlements(user.id)).studioPreview) {
+			res.status(403).json({
+				success: false,
+				message: "Studio previews require Pro or Self-host",
+			});
 			return;
 		}
 		if (!partId) {

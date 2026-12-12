@@ -309,7 +309,7 @@ export default function RecordingRequestsPage() {
           </label>
           {canUpload === false && (
             <p className="rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-fg-muted">
-              Creating recording requests requires Pro, including on your own infrastructure.
+              Creating recording requests requires Pro or Self-host.
             </p>
           )}
           <button

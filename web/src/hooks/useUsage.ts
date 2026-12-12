@@ -35,13 +35,14 @@ interface Entitlements {
   maxFps: number;
   maxAudioSampleRate: number;
   multitrack: boolean;
-  /** Upload an existing video as a recording (requires Pro on either infrastructure). */
+  /** Upload an existing video as a recording (Pro or Self-host). */
   videoUpload: boolean;
   /** Largest uploadable video in bytes (Pro 2 GB, self-host 5 GB, 0 = none). */
   maxUploadBytes: number;
   retentionHours: number | null;
-  /** The browser editor + exports (requires Pro on either infrastructure). */
+  /** The browser editor + exports (Pro or Self-host). */
   editor: boolean;
+  studioPreview: boolean;
   livestream: boolean;
 }
 

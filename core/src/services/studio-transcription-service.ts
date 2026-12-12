@@ -10,7 +10,7 @@ import {
 	enqueueStudioTranscript,
 	isQueueConfigured,
 } from "../lib/queue.ts";
-import { hasActiveSubscription } from "./entitlements-service.ts";
+import { getEntitlements } from "./entitlements-service.ts";
 import { convertPcm } from "./finalization-service.ts";
 import { getObjectBuffer } from "./storage-service.ts";
 import {
@@ -123,7 +123,7 @@ export async function transcribeStudioBatch(
 	if (
 		!session.spaceId ||
 		!session.space ||
-		!(await hasActiveSubscription(session.space.hostId))
+		!(await getEntitlements(session.space.hostId)).studioPreview
 	)
 		return;
 

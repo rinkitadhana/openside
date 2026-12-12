@@ -9,14 +9,14 @@ const EditTakeButton = ({ sessionId }: { sessionId: string }) => {
   return (
     <Link
       to={`/dashboard/editor/${sessionId}`}
-      title={locked ? "Editing requires Pro" : undefined}
+      title={locked ? "Editing requires Pro or Self-host" : undefined}
       className="flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3 text-xs font-medium text-background transition-opacity hover:opacity-85"
     >
       <FiScissors className="size-3.5" />
       Edit
       {locked && (
         <span className="rounded bg-background/20 px-1 text-[10px] font-semibold uppercase tracking-wide">
-          Pro
+          Paid
         </span>
       )}
     </Link>

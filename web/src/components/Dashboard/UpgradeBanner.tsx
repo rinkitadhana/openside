@@ -13,7 +13,7 @@ const UpgradeBanner = () => {
   const [pricingOpen, setPricingOpen] = useState(false);
 
   // Only free users get the nudge; pro/self-host already have what this offers.
-  if (usage?.plan !== "demo") return null;
+  if (usage?.plan !== "demo" || usage.self_host_licensed) return null;
 
   return (
     <div className="flex w-full items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-6">
@@ -22,10 +22,10 @@ const UpgradeBanner = () => {
           <Crown size={14} className="fill-current" />
         </span>
         <p className="min-w-0 truncate text-sm text-foreground">
-          <span className="font-semibold">Subscribe to Pro</span>
+          <span className="font-semibold">Choose Pro or Self-host</span>
           <span className="text-fg-muted max-sm:hidden">
             {" "}
-            · 20 hrs/mo, no watermark, 4K, cloud backup, and 30-day retention
+            with 4K, cloud backup, editing, uploads and livestreaming
           </span>
         </p>
       </div>

@@ -489,11 +489,10 @@ const EditorUpgrade = ({ sessionId }: { sessionId: string }) => {
       </div>
       <div className="space-y-1">
         <h1 className="text-base font-semibold text-foreground">
-          The editor is on Pro
+          Edit with Pro or Self-host
         </h1>
         <p className="max-w-sm text-sm text-fg-muted">
-          Cut, lay out and export your recordings in the browser with Pro,
-          including when recording on your own infrastructure.
+          Cut, lay out and export your recordings in the browser with either paid plan.
         </p>
       </div>
       <div className="flex items-center gap-2">

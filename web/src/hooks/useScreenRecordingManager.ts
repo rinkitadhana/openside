@@ -399,7 +399,7 @@ export default function useScreenRecordingManager({
         err.response.data?.data?.code === "USAGE_EXHAUSTED"
       ) {
         toast.error(
-          "You're out of recording credit. Upgrade to Pro for 20 hours every month.",
+          "You're out of recording credit. Pro includes 20 hours per month. Self-host includes unlimited recording on your own servers.",
           8000,
         );
         setError("Recording credit used up - upgrade to keep recording.");
@@ -443,7 +443,7 @@ export default function useScreenRecordingManager({
 
         if (usage.exhausted) {
           toast.error(
-            "Recording credit used up - recording stopped. Everything captured was saved. Upgrade to Pro for 20 hours every month.",
+            "Recording credit used up - recording stopped. Everything captured was saved. Pro includes 20 hours per month. Self-host includes unlimited recording on your own servers.",
             10000,
           );
           void stopRecordingRef.current?.();

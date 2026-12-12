@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { FiUpload } from "react-icons/fi";
 import useVideoUpload from "@/hooks/useVideoUpload";
 import { usePresence } from "@/hooks/usePresence";
-import { useEntitlements, useUsage } from "@/hooks/useUsage";
+import { useEntitlements } from "@/hooks/useUsage";
 import PricingModal from "@/components/Dashboard/PricingModal";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -26,10 +26,9 @@ const UploadVideoButton = ({
   const navigate = useNavigate();
   const { upload, state, progress } = useVideoUpload();
   const uploading = state === "uploading";
-  const { data: usage } = useUsage();
   const { data: entitlements } = useEntitlements();
   const maxUploadBytes = entitlements?.maxUploadBytes || undefined;
-  const locked = usage?.plan === "demo";
+  const locked = entitlements?.videoUpload === false;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -68,7 +67,7 @@ const UploadVideoButton = ({
         type="button"
         onClick={() => {
           if (locked) {
-            toast.error("Uploading videos is a Pro feature.");
+            toast.error("Uploading videos requires Pro or Self-host.");
             setPricingOpen(true);
           } else {
             setDialogOpen(true);
@@ -78,10 +77,10 @@ const UploadVideoButton = ({
           uploading
             ? "Uploading video"
             : locked
-              ? "Upload video (Pro)"
+              ? "Upload video (Pro or Self-host)"
               : "Upload video"
         }
-        title={locked ? "Uploading videos requires Pro" : undefined}
+        title={locked ? "Uploading videos requires Pro or Self-host" : undefined}
         className={cn(
           "relative flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-md text-sm font-medium transition-opacity hover:opacity-80",
           alwaysShowLabel ? "px-3" : "w-9 sm:w-auto sm:px-3",

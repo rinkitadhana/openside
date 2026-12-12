@@ -45,7 +45,7 @@ import {
 } from "@/hooks/useRecording";
 import { useScreenRecordings } from "@/hooks/useScreenRecordings";
 import { useGetMe } from "@/hooks/useUserQuery";
-import { useUsage } from "@/hooks/useUsage";
+import { useEntitlements } from "@/hooks/useUsage";
 import type { DownloadFormat, FinalOutput } from "@/types/outputTypes";
 import type {
   ParticipantRecording,
@@ -579,7 +579,7 @@ const SpaceOutputs = ({
     Record<string, string>
   >({});
   const railResizer = useCommentsRailResizer(TRACKS_RAIL_OPTIONS);
-  const { data: usage } = useUsage(canManage);
+  const { data: entitlements } = useEntitlements(canManage);
 
   const participantOutputs = outputs.filter(
     (output) => output.type === "PER_PARTICIPANT",
@@ -768,7 +768,7 @@ const SpaceOutputs = ({
     takes.find((take) => take.id === selectedTakeId) ?? takes[0];
   const canPreview =
     canManage &&
-    usage?.subscribed === true &&
+    entitlements?.studioPreview === true &&
     activeTake?.session?.studioPreviewEnabled === true;
   const { data: preparedParts = [] } = useStudioPreviewParts(
     spaceId,
@@ -885,7 +885,7 @@ const SpaceOutputs = ({
           ) : (
             <TrackPlayer output={activeOutput} />
           )}
-          {canManage && usage?.subscribed === true && activeTake.session?.studioDraftTranscript && (
+          {canManage && entitlements?.studioPreview === true && activeTake.session?.studioDraftTranscript && (
             <StudioDraftTranscript key={activeTake.id} sessionId={activeTake.id} />
           )}
           {/* Keyed per recording so an unsaved edit never carries across. */}

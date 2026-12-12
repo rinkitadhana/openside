@@ -1,3 +1,4 @@
+import { paidFeatures } from "@/lib/paidFeatures";
 // Copy and data shared by the marketing pages.
 
 import {
@@ -123,7 +124,7 @@ export const faqs = [
   {
     question: "How much does Openside cost?",
     answer:
-      "There are three plans. Demo lets you try it with limits. Pro is $8.99 a month and runs on our infrastructure. Self-host is a one-time $14.99 that unlocks unlimited recording on your own LiveKit and Cloudflare R2 keys. Editing, uploads, guest requests and livestreaming need Pro on either.",
+      "There are three plans. Demo lets you try it with limits. Pro is $8.99 a month and runs on our infrastructure. Self-host is a one-time $14.99 that unlocks unlimited recording on your own LiveKit and Cloudflare R2 keys. Pro and Self-host both include editing, video uploads, guest recording requests and livestreaming.",
   },
   {
     question: "How does Openside work?",
@@ -242,13 +243,7 @@ export const pricingPlans = [
       "Separate participant tracks",
       "Cloud backup",
       "Screen recorder",
-      "Upload videos with share links",
-      "Video editor",
-      "AI transcripts and captions",
-      "Studio track previews before the final video is ready",
-      "Livestream to YouTube and Twitch",
-      "Brand presets",
-      "Teleprompter",
+      ...paidFeatures,
     ],
     cta: "Start with Pro",
     featured: true,
@@ -261,7 +256,7 @@ export const pricingPlans = [
     discount: "62% off",
     priceSuffix: "",
     description:
-      "Pay once, record unlimited on your own LiveKit and R2. Add Pro for editing and livestreams.",
+      "Pay once for all paid tools and unlimited recording on your own LiveKit and R2.",
     features: [
       "Up to 4K recording",
       "48kHz audio",
@@ -272,6 +267,7 @@ export const pricingPlans = [
       "Separate participant tracks",
       "Cloud backup",
       "Screen recorder",
+      ...paidFeatures,
     ],
     cta: "Buy self-host",
     featured: false,

@@ -27,13 +27,39 @@ const demo = {
 	id: "host",
 	plan: "DEMO" as const,
 	currentPeriodEnd: null,
+	selfHostLicensedAt: null,
 	selfHostConfig: null,
 };
 const selfHostConfig = { enabled: true, lastValidatedAt: new Date() };
 const paid = { ...demo, plan: "PRO" as const };
 const expired = { ...paid, currentPeriodEnd: new Date(0) };
 
-test("free self-hosting retains recording allowances without unlocking paid tools", () => {
+test("a Self-host license unlocks paid tools even after Pro expires", () => {
+	for (const user of [demo, expired]) {
+		const licensed = {
+			...user,
+			selfHostLicensedAt: new Date(),
+			selfHostConfig,
+		};
+		const account = buildEntitlements(licensed);
+		assert.equal(account.plan, "selfhost");
+		assert.equal(account.editor, true);
+		assert.equal(account.videoUpload, true);
+		assert.equal(account.livestream, true);
+		assert.equal(account.studioPreview, true);
+		assert.equal(account.maxUploadBytes, 5 * 1024 ** 3);
+		const managed = buildEntitlements(licensed, false);
+		assert.equal(managed.plan, "demo");
+		assert.equal(managed.metered, true);
+		assert.equal(managed.editor, true);
+		assert.equal(managed.studioPreview, true);
+		assert.equal(managed.videoUpload, true);
+		assert.equal(managed.livestream, true);
+		assert.equal(managed.maxUploadBytes, 2 * 1024 ** 3);
+	}
+});
+
+test("self-host keys alone do not unlock paid tools", () => {
 	const account = buildEntitlements({ ...demo, selfHostConfig });
 	assert.equal(account.plan, "selfhost");
 	assert.equal(account.metered, false);
@@ -68,6 +94,28 @@ test("expired Pro cannot retain paid access by switching infrastructure", () => 
 		assert.equal(account.studioPreview, false);
 		assert.equal(account.livestream, false);
 	}
+});
+
+test("a Self-host owner can create guest requests without Pro until refunded", async (t) => {
+	let selfHostLicensedAt: Date | null = new Date();
+	stubOperation(t, prisma.user, "findUnique", async () => ({
+		...demo,
+		selfHostConfig,
+		selfHostLicensedAt,
+	}));
+	const create = stubOperation(
+		t,
+		prisma.recordingRequest,
+		"create",
+		async () => ({
+			id: "request",
+		}),
+	);
+	const input = { title: "Test", prompt: "Test" };
+	await createRecordingRequest("host", input);
+	selfHostLicensedAt = null;
+	await assert.rejects(createRecordingRequest("host", input), { status: 403 });
+	assert.equal(create.mock.callCount(), 1);
 });
 
 test("free accounts cannot create a guest request through the API service", async (t) => {

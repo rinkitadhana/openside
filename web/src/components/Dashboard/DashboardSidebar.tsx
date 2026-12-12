@@ -59,7 +59,7 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
   // Top-ups extend Pro's monthly allowance, so only Pro sees the button.
   const canTopUp = usage?.plan === "pro";
   const topUp = usage?.top_up ?? 0;
-  const showUpgrade = !!usage && !usage.subscribed;
+  const showUpgrade = !!usage && !usage.subscribed && !usage.self_host_licensed;
   // Metered plans only - self-host has no limit to show.
   const credit =
     usage && usage.limit !== null && usage.limit > 0
@@ -175,7 +175,7 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
           <button
             type="button"
             onClick={() => setPricingOpen(true)}
-            title="Upgrade to Pro"
+            title="View paid plans"
             className="mb-1 flex h-10 items-center overflow-hidden rounded-md bg-brand text-sm font-semibold text-white transition-opacity hover:opacity-90 cursor-pointer"
           >
             <span
@@ -187,7 +187,7 @@ const DashboardSidebar = ({ isOpen, onNavigate }: DashboardSidebarProps) => {
             </span>
             {isOpen && (
               <span className="min-w-0 flex-1 truncate text-left">
-                Upgrade to Pro
+                View paid plans
               </span>
             )}
           </button>

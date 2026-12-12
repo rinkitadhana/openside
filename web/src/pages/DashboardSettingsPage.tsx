@@ -71,10 +71,10 @@ const PLAN_LABELS: Record<string, string> = {
 };
 
 const PLAN_NOTES: Record<string, string> = {
-  demo: "15 minutes of recording credit, 1080p, watermark, recordings kept for 48 hours.",
+  demo: "15 minutes of recording credit, 720p, watermark, recordings kept for 48 hours.",
   pro: "20 hours every month, 4K, no watermark, cloud backup opt-in, recordings kept for 30 days.",
   selfhost:
-    "Your own LiveKit + R2 keys. No limits, no watermark, no metering - your keys, your bill.",
+    "All paid tools included. Connect your LiveKit and R2 keys for unlimited recording without a watermark.",
 };
 
 function formatDuration(totalSeconds: number): string {
@@ -500,7 +500,8 @@ const PlanBillingSection = ({
   const subscribed = usage?.subscribed ?? false;
   // A Pro subscriber recording on their own keys is still on the Pro plan -
   // they can switch back to our servers anytime from Self-host.
-  const planKey = subscribed ? "pro" : plan;
+  const licensed = usage?.self_host_licensed ?? false;
+  const planKey = subscribed ? "pro" : licensed ? "selfhost" : plan;
   const percentUsed =
     usage?.limit && usage.limit > 0
       ? Math.min(100, Math.round((usage.used / usage.limit) * 100))
@@ -591,7 +592,7 @@ const PlanBillingSection = ({
                 disabled={checkout.isPending}
                 className="h-9 cursor-pointer rounded-lg bg-brand px-4 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                {checkout.isPending ? "Opening…" : "Upgrade to Pro - $8.99/mo"}
+                {checkout.isPending ? "Opening…" : "Get managed Pro - $8.99/mo"}
               </button>
             )}
           </div>
@@ -633,7 +634,7 @@ const PlanBillingSection = ({
             <p className="mt-2 text-xs text-fg-subtle">
               {usage.resets_at
                 ? `Resets on ${new Date(usage.resets_at).toLocaleDateString()}.`
-                : "This credit doesn't reset - upgrade to Pro for 20 hours every month."}
+                : "This managed credit does not reset. Pro includes 20 hours per month. Self-host includes unlimited recording on your own servers."}
             </p>
           </div>
         ) : null}
@@ -650,7 +651,9 @@ const PlanBillingSection = ({
           <p className="mt-0.5 max-w-md text-xs leading-5 text-fg-subtle">
             {plan === "selfhost"
               ? "Calls and recordings run on your LiveKit and R2. Switch back to Openside cloud anytime."
-              : "Use your own LiveKit and R2 keys to record unlimited - one-time $14.99."}
+              : licensed
+                ? "Your license includes all paid tools. Connect your keys for unlimited recording."
+                : "Pay $14.99 once for all paid tools and unlimited recording on your own LiveKit and R2."}
           </p>
         </div>
         <button
@@ -835,7 +838,7 @@ const SelfHostSection = () => {
         <p className="mt-0.5 text-sm text-fg-muted">
           Run calls and recordings on your own LiveKit and Cloudflare R2.
           Unlimited recording with a one-time license - your keys, your bill.
-          Editing, uploads, guest requests and livestreaming require Pro.
+          Pro and Self-host both include editing, video uploads, guest recording requests and livestreaming.
         </p>
       </div>
 

@@ -11,7 +11,7 @@ import {
 import { downloadRecordingParts } from "../lib/recording-parts.ts";
 import { escapeFilterPath, watermarkFontPath } from "../lib/watermark-font.ts";
 import {
-	hasActiveSubscription,
+	getEntitlements,
 	sessionOutputLimits,
 } from "./entitlements-service.ts";
 import {
@@ -193,7 +193,10 @@ export async function packageStudioPreview({
 	)
 		return;
 
-	if (!session.space || !(await hasActiveSubscription(session.space.hostId)))
+	if (
+		!session.space ||
+		!(await getEntitlements(session.space.hostId)).studioPreview
+	)
 		return;
 	const limits = await sessionOutputLimits({
 		spaceId: session.spaceId,

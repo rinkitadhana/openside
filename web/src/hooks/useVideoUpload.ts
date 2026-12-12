@@ -91,7 +91,7 @@ function messageOf(error: unknown): string {
       error.response?.status === 402 &&
       error.response.data?.data?.code === "USAGE_EXHAUSTED"
     ) {
-      return "You're out of recording credit. Upgrade to Pro to keep uploading.";
+      return "Managed recording credit used up. Add Pro hours or switch to your own infrastructure with Self-host.";
     }
     const message = error.response?.data?.message;
     if (typeof message === "string" && message) return message;

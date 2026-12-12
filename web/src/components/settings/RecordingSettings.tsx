@@ -208,7 +208,7 @@ const RecordingSettings = ({
         </div>
         {isDemo && (
           <p className="mt-2 text-xs text-warning">
-            Demo records at 24 FPS. Upgrade to Pro to record at 30 FPS.
+            Demo records at 24 FPS. Choose Pro or Self-host to record at 30 FPS.
           </p>
         )}
       </div>
@@ -273,7 +273,7 @@ const RecordingSettings = ({
         </div>
         {isDemo && (
           <p className="mt-2 text-xs text-warning">
-            Demo records at 720p. Upgrade to Pro to change this.
+            Demo records at 720p. Choose Pro or Self-host to change this.
           </p>
         )}
       </div>
@@ -334,7 +334,7 @@ const RecordingSettings = ({
         </div>
         {isDemo && (
           <p className="mt-2 text-xs text-warning">
-            Demo requests 44.1 kHz PCM. Upgrade to Pro to change this.
+            Demo requests 44.1 kHz PCM. Choose Pro or Self-host to change this.
           </p>
         )}
       </div>

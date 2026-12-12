@@ -1,3 +1,4 @@
+import { paidFeatures } from "@/lib/paidFeatures";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
@@ -50,14 +51,10 @@ const plans: {
       "Up to 5 participants",
       "30-day recording retention",
       "No watermark",
+      "Separate participant tracks",
       "Cloud backup",
-      "Upload videos",
-      "Video editor",
-      "AI transcripts and captions",
-      "Studio track previews before the final video is ready",
-      "Livestream to YouTube and Twitch",
-      "Brand presets",
-      "Teleprompter",
+      "Screen recorder",
+      ...paidFeatures,
     ],
     featured: true,
   },
@@ -68,7 +65,7 @@ const plans: {
     originalPrice: "$39.99",
     badge: "One-time",
     discount: "62% off",
-    description: "Pay once, record unlimited on your own LiveKit and R2. Add Pro for editing and livestreams.",
+    description: "Pay once for all paid tools and unlimited recording on your own LiveKit and R2.",
     features: [
       "Up to 4K recording",
       "48kHz audio",
@@ -76,7 +73,10 @@ const plans: {
       "Unlimited participants",
       "Unlimited retention",
       "No watermark",
+      "Separate participant tracks",
       "Cloud backup",
+      "Screen recorder",
+      ...paidFeatures,
     ],
   },
 ];
@@ -136,7 +136,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   // Portaled so a transformed ancestor (e.g. the mobile sidebar drawer) can't trap it.
   return createPortal(
     <div
-      className={`fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm ${backdropMotion(isClosing)}`}
+      className={`fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm ${backdropMotion(isClosing)}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pricing-modal-title"
@@ -163,8 +163,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
             Choose your plan
           </h2>
           <p className="mt-0.5 text-sm text-fg-muted">
-            Pay once to self-host, or let us handle the infrastructure.
-            Cancel anytime.
+            Both paid plans include the same tools. Choose managed recording with Pro or use your own infrastructure with Self-host.
           </p>
         </div>
 

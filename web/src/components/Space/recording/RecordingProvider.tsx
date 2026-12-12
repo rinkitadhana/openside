@@ -202,7 +202,7 @@ const RecordingProvider = ({
   const { data: me } = useGetMe();
   const cloudBackupAllowed = entitlements?.cloudBackupAllowed === true;
   const [cloudBackup, setCloudBackup] = useState(false);
-  const draftTranscriptAllowed = isHost && entitlements?.editor === true;
+  const draftTranscriptAllowed = isHost && entitlements?.studioPreview === true;
   const [draftTranscriptRequested, setDraftTranscriptRequested] = useState(false);
   // Seed from the saved default once, before any recording starts and only
   // while the toggle hasn't been touched for this mount.

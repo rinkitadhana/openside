@@ -141,7 +141,7 @@ export default function LivestreamPanel({ spaceId }: { spaceId: string }) {
           {entitlements.isPending ? "Checking plan access…" : entitlements.isError ? (
             "Couldn't check plan access. Try reopening Space Details."
           ) : (
-            <>Starting a livestream requires Pro.{" "}
+            <>Starting a livestream requires Pro or Self-host.{" "}
               <button type="button" onClick={() => setPricingOpen(true)} className="cursor-pointer underline">
                 See plans
               </button>

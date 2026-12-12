@@ -12,9 +12,8 @@
  *              (Settings). No limits, no watermark, never metered. Derived:
  *              licensed user with an enabled, validated SelfHostConfig (the
  *              switch can only be turned on while licensed; a refund turns
- *              it off). Paid tools (editor, uploads, livestream, requests)
- *              still require an active Pro entitlement.
- *  - PRO       $15/mo on our keys. 20 hrs/month hard cap, 4K, 48kHz,
+ *              it off). The license also unlocks all paid tools.
+ *  - PRO       Managed subscription. 20 hrs/month hard cap, 4K, 48kHz,
  *              multitrack, no watermark, cloud backup opt-in per session,
  *              30-day retention.
  */
@@ -61,8 +60,7 @@ export interface Entitlements {
 	livestream: boolean;
 }
 
-// DO NOT relax the PRO cap, the backup-off default, or the 30-day retention -
-// they're what keep infra cost under $10 on a $15 sub.
+// Keep the Pro cap, backup-off default and 30-day retention to bound costs.
 export const DEMO_RECORDING_SECONDS = 15 * 60;
 export const PRO_RECORDING_SECONDS = 20 * 60 * 60;
 export const DEMO_RETENTION_HOURS = 48;
@@ -82,6 +80,7 @@ type UserForEntitlements = {
 	id: string;
 	plan: "DEMO" | "PRO";
 	currentPeriodEnd: Date | null;
+	selfHostLicensedAt: Date | null;
 	selfHostConfig: { enabled: boolean; lastValidatedAt: Date | null } | null;
 };
 
@@ -89,6 +88,7 @@ const USER_SELECT = {
 	id: true,
 	plan: true,
 	currentPeriodEnd: true,
+	selfHostLicensedAt: true,
 	selfHostConfig: { select: { enabled: true, lastValidatedAt: true } },
 } as const;
 
@@ -112,7 +112,10 @@ export function buildEntitlements(
 		selfHosted ??
 		(!!user.selfHostConfig?.enabled && !!user.selfHostConfig.lastValidatedAt);
 
-	const paid = isProActive(user);
+	// Paid tools follow the purchase, even when viewing an older recording
+	// or switching infrastructure. Managed recording limits still follow Pro.
+	const pro = isProActive(user);
+	const paid = pro || !!user.selfHostLicensedAt;
 
 	if (selfHost) {
 		return {
@@ -136,7 +139,7 @@ export function buildEntitlements(
 		};
 	}
 
-	if (paid) {
+	if (pro) {
 		return {
 			plan: "pro",
 			metered: true,
@@ -169,14 +172,13 @@ export function buildEntitlements(
 		maxFps: DEMO_FPS,
 		maxAudioSampleRate: 44100,
 		multitrack: false,
-		videoUpload: false,
-		maxUploadBytes: 0,
+		videoUpload: paid,
+		maxUploadBytes: paid ? PRO_MAX_UPLOAD_BYTES : 0,
 		retentionHours: DEMO_RETENTION_HOURS,
 		maxParticipants: DEMO_MAX_PARTICIPANTS,
-		// Exports render on our workers; free plans don't get the editor.
-		studioPreview: false,
-		editor: false,
-		livestream: false,
+		studioPreview: paid,
+		editor: paid,
+		livestream: paid,
 	};
 }
 
@@ -281,7 +283,7 @@ export async function sessionNeedsWatermark(owner: {
 
 /**
  * Whether a take may be opened in the editor: the space host's plan on the
- * infra the take ran on, with an active Pro entitlement. Fails closed.
+ * infra the take ran on, with Pro or a Self-host license. Fails closed.
  */
 export async function sessionEditorAllowed(owner: {
 	spaceId: string | null;

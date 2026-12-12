@@ -132,7 +132,7 @@ export async function unshareSpaceSessionController(
 	}
 }
 
-import { hasActiveSubscription } from "../services/entitlements-service.ts";
+import { getEntitlements } from "../services/entitlements-service.ts";
 import { getStudioDraftTranscript } from "../services/studio-transcription-service.ts";
 
 export async function getStudioDraftTranscriptController(
@@ -145,7 +145,7 @@ export async function getStudioDraftTranscriptController(
 	}
 	try {
 		const user = await findOrCreateUser(req.user);
-		if (!(await hasActiveSubscription(user.id))) {
+		if (!(await getEntitlements(user.id)).studioPreview) {
 			res.status(403).json({ success: false });
 			return;
 		}
@@ -242,12 +242,13 @@ export async function startSessionController(
 			if (
 				participant.role !== "HOST" ||
 				participant.userId !== user.id ||
-				!(await hasActiveSubscription(user.id))
+				!(await getEntitlements(user.id)).studioPreview
 			) {
 				res.status(403).json({
 					success: false,
 					data: null,
-					message: "The Pro host can enable draft transcription.",
+					message:
+						"Only hosts with Pro or Self-host can enable draft transcription.",
 				});
 				return;
 			}
@@ -308,7 +309,7 @@ export async function startSessionController(
 					success: false,
 					data: { code: "USAGE_EXHAUSTED" },
 					message:
-						"Recording credit used up. Upgrade to Pro to keep recording!",
+						"Managed recording credit used up. Add Pro hours or switch to your own infrastructure with Self-host.",
 				});
 				return;
 			}

@@ -27,13 +27,18 @@ const comparisonRows: { label: string; values: (ReactNode | boolean)[] }[] = [
   { label: "Retention", values: ["48 hours", "30 days", "Unlimited"] },
   { label: "No watermark", values: [false, true, true] },
   { label: "Separate participant tracks", values: [true, true, true] },
-  { label: "Early Studio track previews", values: [false, true, "With Pro"] },
+  { label: "Draft transcripts during recording", values: [false, true, true] },
+  { label: "Early Studio track previews", values: [false, true, true] },
   { label: "Screen recorder", values: [true, true, true] },
   { label: "Cloud backup", values: [false, true, true] },
   {
     label: "Upload videos",
     values: [false, "Up to 2 GB each", "Up to 5 GB each"],
   },
+  { label: "Video editor and AI captions", values: [false, true, true] },
+  { label: "Guest recording requests", values: [false, true, true] },
+  { label: "Livestreaming", values: [false, true, true] },
+  { label: "Brand presets and teleprompter", values: [false, true, true] },
   {
     label: "Setup",
     values: [
@@ -58,7 +63,7 @@ const pricingFaqs = [
   {
     question: "How does the Self-host plan work?",
     answer:
-      "It's a one-time $14.99 payment, not a subscription. Once you own it, bring your own LiveKit and Cloudflare R2 keys and calls and recordings run on your infrastructure. You pay those providers directly, and recording time, participants, and retention are unlimited.",
+      "It's a one-time $14.99 payment, not a subscription. Once you own it, bring your own LiveKit and Cloudflare R2 keys and calls and recordings run on your infrastructure. Pro and Self-host both include editing, video uploads, guest recording requests and livestreaming. You pay those providers directly, and recording time, participants, and retention are unlimited.",
   },
   {
     question: "Can I cancel anytime?",

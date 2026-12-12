@@ -29,7 +29,7 @@ export const SEO_PAGES: Record<string, SeoMeta> = {
     name: "Pricing",
     title: "Pricing: Free demo, Pro at $8.99/mo, or self-host for $14.99 | Openside",
     description:
-      "Try Openside free, upgrade to Pro for managed 4K recording at $8.99 a month, or pay $14.99 once to self-host with unlimited recording on your own keys.",
+      "Pro ($8.99/month) and Self-host ($14.99 once) include all paid tools. Choose managed recording or record without limits on your own infrastructure.",
   },
   "/sponsor": {
     name: "Sponsor",

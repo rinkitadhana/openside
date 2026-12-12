@@ -30,8 +30,7 @@ const ACCESS_ERRORS = {
 	FORBIDDEN: { status: 403, message: "Only the recording owner can edit it." },
 	PLAN: {
 		status: 403,
-		message:
-			"The editor requires Pro, including when using your own infrastructure.",
+		message: "The editor requires Pro or Self-host.",
 		code: "EDITOR_REQUIRES_PRO",
 	},
 } as const;

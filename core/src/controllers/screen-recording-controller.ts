@@ -126,7 +126,8 @@ export async function startScreenSessionController(
 			res.status(402).json({
 				success: false,
 				data: { code: "USAGE_EXHAUSTED" },
-				message: "Recording credit used up. Upgrade to Pro to keep recording!",
+				message:
+					"Managed recording credit used up. Add Pro hours or switch to your own infrastructure with Self-host.",
 			});
 			return;
 		}
@@ -234,7 +235,7 @@ export async function startScreenUploadController(
 			res.status(403).json({
 				success: false,
 				data: { code: "UPLOAD_REQUIRES_PRO" },
-				message: "Uploading videos requires Pro.",
+				message: "Uploading videos requires Pro or Self-host.",
 			});
 			return;
 		}
@@ -242,7 +243,8 @@ export async function startScreenUploadController(
 			res.status(402).json({
 				success: false,
 				data: { code: "USAGE_EXHAUSTED" },
-				message: "Recording credit used up. Upgrade to Pro to keep uploading!",
+				message:
+					"Managed recording credit used up. Add Pro hours or switch to your own infrastructure with Self-host.",
 			});
 			return;
 		}
