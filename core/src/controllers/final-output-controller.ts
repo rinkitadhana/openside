@@ -14,6 +14,67 @@ import { isUserHost } from "../services/participant-service";
 import { presignGet } from "../services/storage-service";
 import { serializeBigInt } from "../utils/serialize";
 
+import {
+	getStudioPreviewUrl,
+	listStudioPreviewParts,
+} from "../services/studio-preview-service.ts";
+
+import { hasActiveSubscription } from "../services/entitlements-service.ts";
+
+export async function getStudioPreviewController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	if (!req.user) {
+		res
+			.status(401)
+			.json({ success: false, message: "Authentication required" });
+		return;
+	}
+	const { spaceId, sessionId, partId } = req.params as {
+		spaceId: string;
+		sessionId: string;
+		partId?: string;
+	};
+	try {
+		const user = await findOrCreateUser(req.user);
+		if (!(await isUserHost(spaceId, user.id))) {
+			res.status(403).json({
+				success: false,
+				message: "Only the host can view recording previews",
+			});
+			return;
+		}
+		res.set("Cache-Control", "private, no-store");
+		if (!(await hasActiveSubscription(user.id))) {
+			res
+				.status(403)
+				.json({ success: false, message: "Studio previews require Pro" });
+			return;
+		}
+		if (!partId) {
+			res.json({
+				success: true,
+				data: { parts: await listStudioPreviewParts(spaceId, sessionId) },
+			});
+			return;
+		}
+		const url = await getStudioPreviewUrl(spaceId, sessionId, partId);
+		if (!url) {
+			res
+				.status(404)
+				.json({ success: false, message: "Preview segment unavailable" });
+			return;
+		}
+		res.json({ success: true, data: { url } });
+	} catch (error) {
+		console.error("[API] Failed to load recording preview:", error);
+		res
+			.status(500)
+			.json({ success: false, message: "Could not load recording preview" });
+	}
+}
+
 // FinalOutput Controllers
 
 /**

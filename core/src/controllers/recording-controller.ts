@@ -1269,6 +1269,7 @@ export async function createSegmentController(
 			durationMs,
 			sizeBytes,
 			checksum,
+			previewPartStart,
 			sampleRate,
 			bitDepth,
 			channelCount,
@@ -1415,6 +1416,13 @@ export async function createSegmentController(
 			durationMs,
 			sizeBytes: BigInt(sizeBytes),
 			checksum,
+			previewPartStart:
+				Number.isInteger(previewPartStart) &&
+				previewPartStart >= 0 &&
+				previewPartStart <= sequenceNumber &&
+				assetKey.includes(`/${participantRecordingId}/combined/`)
+					? previewPartStart
+					: undefined,
 			// Raw-PCM tracks only; ignored (undefined) for WebM segments.
 			sampleRate: typeof sampleRate === "number" ? sampleRate : undefined,
 			bitDepth: typeof bitDepth === "number" ? bitDepth : undefined,

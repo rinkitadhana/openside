@@ -51,6 +51,7 @@ interface EnqueueChunkInput {
   participantSessionId: string;
   trackType: BufferedTrackType;
   sequenceNumber: number;
+  previewPartStart?: number;
   startMs: number;
   durationMs: number;
   mimeType: string;
@@ -130,7 +131,9 @@ export class PutError extends Error {
   readonly status: number;
 
   constructor(status: number) {
-    super(status ? `R2 PUT failed with status ${status}` : "R2 PUT network error");
+    super(
+      status ? `R2 PUT failed with status ${status}` : "R2 PUT network error",
+    );
     this.status = status;
   }
 }
@@ -330,6 +333,7 @@ class ChunkUploadQueue {
         participantSessionId: input.participantSessionId,
         trackType: input.trackType,
         sequenceNumber: input.sequenceNumber,
+        previewPartStart: input.previewPartStart,
         startMs: input.startMs,
         durationMs: input.durationMs,
         mimeType: input.mimeType,
@@ -377,7 +381,9 @@ class ChunkUploadQueue {
     try {
       const purged = await purgeStaleChunks(STALE_CHUNK_TTL_MS);
       if (purged > 0) {
-        console.warn(`[ChunkUploader] purged ${purged} stale orphaned chunk(s)`);
+        console.warn(
+          `[ChunkUploader] purged ${purged} stale orphaned chunk(s)`,
+        );
       }
     } catch (error) {
       console.error("[ChunkUploader] failed to purge stale chunks:", error);
@@ -387,7 +393,10 @@ class ChunkUploadQueue {
     try {
       all = await getAllChunks();
     } catch (error) {
-      console.error("[ChunkUploader] failed to read IndexedDB on resume:", error);
+      console.error(
+        "[ChunkUploader] failed to read IndexedDB on resume:",
+        error,
+      );
       return;
     }
     if (all.length === 0) return;
@@ -576,6 +585,7 @@ class ChunkUploadQueue {
       spaceId: item.spaceId,
       participantSessionId: item.participantSessionId,
       sequenceNumber: item.sequenceNumber,
+      previewPartStart: item.previewPartStart,
       assetKey: item.uploadedKey,
       startMs: Math.max(0, Math.round(item.startMs)),
       durationMs: Math.max(0, Math.round(item.durationMs)),

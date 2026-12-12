@@ -48,6 +48,7 @@ export interface BufferedChunk {
   participantSessionId: string;
   trackType: BufferedTrackType;
   sequenceNumber: number;
+  previewPartStart?: number;
   startMs: number;
   durationMs: number;
   mimeType: string;
@@ -125,10 +126,7 @@ function openDb(): Promise<IDBDatabase> {
   return opening;
 }
 
-function tx(
-  db: IDBDatabase,
-  mode: IDBTransactionMode,
-): IDBObjectStore {
+function tx(db: IDBDatabase, mode: IDBTransactionMode): IDBObjectStore {
   return db.transaction(STORE, mode).objectStore(STORE);
 }
 

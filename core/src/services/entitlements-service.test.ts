@@ -40,6 +40,7 @@ test("free self-hosting retains recording allowances without unlocking paid tool
 	assert.equal(account.retentionHours, null);
 	assert.equal(account.editor, false);
 	assert.equal(account.videoUpload, false);
+	assert.equal(account.studioPreview, false);
 	assert.equal(account.livestream, false);
 	assert.equal(account.maxUploadBytes, 0);
 });
@@ -53,6 +54,7 @@ test("Pro unlocks paid tools on managed and self-hosted infrastructure", () => {
 		assert.equal(account.plan, expectedPlan);
 		assert.equal(account.editor, true);
 		assert.equal(account.videoUpload, true);
+		assert.equal(account.studioPreview, true);
 		assert.equal(account.livestream, true);
 		assert.equal(account.maxUploadBytes, uploadLimit);
 	}
@@ -63,6 +65,7 @@ test("expired Pro cannot retain paid access by switching infrastructure", () => 
 		const account = buildEntitlements(expired, selfHosted);
 		assert.equal(account.editor, false);
 		assert.equal(account.videoUpload, false);
+		assert.equal(account.studioPreview, false);
 		assert.equal(account.livestream, false);
 	}
 });

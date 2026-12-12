@@ -55,6 +55,8 @@ export interface Entitlements {
 	maxParticipants: number | null;
 	/** The in-browser editor and its server-rendered exports. */
 	editor: boolean;
+	/** Prepare Studio previews during capture on either infrastructure. */
+	studioPreview: boolean;
 	/** Start a new livestream. Existing streams can always be stopped by the host. */
 	livestream: boolean;
 }
@@ -128,6 +130,7 @@ export function buildEntitlements(
 			maxUploadBytes: paid ? SELFHOST_MAX_UPLOAD_BYTES : 0,
 			retentionHours: null,
 			maxParticipants: null,
+			studioPreview: paid,
 			editor: paid,
 			livestream: paid,
 		};
@@ -149,6 +152,7 @@ export function buildEntitlements(
 			maxUploadBytes: PRO_MAX_UPLOAD_BYTES,
 			retentionHours: PRO_RETENTION_HOURS,
 			maxParticipants: PRO_MAX_PARTICIPANTS,
+			studioPreview: true,
 			editor: true,
 			livestream: true,
 		};
@@ -170,6 +174,7 @@ export function buildEntitlements(
 		retentionHours: DEMO_RETENTION_HOURS,
 		maxParticipants: DEMO_MAX_PARTICIPANTS,
 		// Exports render on our workers; free plans don't get the editor.
+		studioPreview: false,
 		editor: false,
 		livestream: false,
 	};

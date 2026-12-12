@@ -24,6 +24,7 @@ export const TRANSCODE_QUEUE = "transcode";
 export const EDITOR_PREPARE_QUEUE = "editor-prepare";
 export const EXPORT_QUEUE = "export";
 export const TRANSCRIBE_QUEUE = "transcribe";
+export const STUDIO_PREVIEW_QUEUE = "studio-preview";
 
 /**
  * Until a dedicated export worker service is deployed, EXPORT_ON_GENERAL_WORKER
@@ -39,7 +40,14 @@ export const QUEUE_ROLES = {
 	[EDITOR_PREPARE_QUEUE]: "general",
 	[EXPORT_QUEUE]: exportRole,
 	[TRANSCRIBE_QUEUE]: "general",
+	[STUDIO_PREVIEW_QUEUE]: "general",
 } as const satisfies Record<string, WorkerRole>;
+
+export interface StudioPreviewJob {
+	recordingId: string;
+	startSequence: number;
+	endSequence: number;
+}
 
 export interface FinalizeJob {
 	recordingSessionId: string;
@@ -97,6 +105,7 @@ let transcodeQueue: Queue<TranscodeJob> | null = null;
 let editorPrepareQueue: Queue<EditorPrepareJob> | null = null;
 let exportQueue: Queue<ExportJob> | null = null;
 let transcribeQueue: Queue<TranscribeJob> | null = null;
+let studioPreviewQueue: Queue<StudioPreviewJob> | null = null;
 let producerOperations = 0;
 let producerCloseTimer: NodeJS.Timeout | null = null;
 let producerClosePromise: Promise<void> | null = null;
@@ -190,6 +199,15 @@ export function getTranscribeQueue(): Queue<TranscribeJob> {
 	return transcribeQueue;
 }
 
+export function getStudioPreviewQueue(): Queue<StudioPreviewJob> {
+	if (!studioPreviewQueue) {
+		studioPreviewQueue = new Queue<StudioPreviewJob>(STUDIO_PREVIEW_QUEUE, {
+			connection: getProducerConnection(),
+		});
+	}
+	return studioPreviewQueue;
+}
+
 /** Close producer-side queue connections so an idle serverless worker has no
  * outbound Redis traffic and Railway can put the container to sleep. */
 export async function closeQueueConnections(): Promise<void> {
@@ -205,6 +223,7 @@ export async function closeQueueConnections(): Promise<void> {
 		editorPrepareQueue,
 		exportQueue,
 		transcribeQueue,
+		studioPreviewQueue,
 	].filter((queue): queue is NonNullable<typeof queue> => queue !== null);
 	const connection = producerConnection;
 
@@ -213,6 +232,7 @@ export async function closeQueueConnections(): Promise<void> {
 	editorPrepareQueue = null;
 	exportQueue = null;
 	transcribeQueue = null;
+	studioPreviewQueue = null;
 	producerConnection = null;
 
 	producerClosePromise = (async () => {
@@ -236,6 +256,25 @@ const DEFAULT_JOB_OPTS: JobsOptions = {
 	removeOnComplete: { age: 3600, count: 1000 },
 	removeOnFail: { age: 24 * 3600 },
 };
+
+export async function enqueueStudioPreview(
+	job: StudioPreviewJob,
+): Promise<void> {
+	if (!isQueueConfigured()) return;
+	beginProducerOperation();
+	try {
+		await getStudioPreviewQueue().add("studio-preview", job, {
+			...DEFAULT_JOB_OPTS,
+			jobId: safeJobId(
+				"studio-preview",
+				`${job.recordingId}-${job.startSequence}-${job.endSequence}`,
+			),
+		});
+		await wakeWorker(QUEUE_ROLES[STUDIO_PREVIEW_QUEUE]);
+	} finally {
+		endProducerOperation();
+	}
+}
 
 function safeJobId(prefix: string, value: string): string {
 	return `${prefix}-${value.replace(/[^a-zA-Z0-9_-]/g, "_")}`;

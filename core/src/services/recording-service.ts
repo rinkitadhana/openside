@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type Prisma, type RecordingType, prisma } from "../db/index.ts";
+import { isQueueConfigured } from "../lib/queue.ts";
 import {
 	clampAudioSampleRate,
 	clampFps,
@@ -37,6 +38,7 @@ import {
 	reopenScreenSession,
 } from "./screen-finalization-service.ts";
 import { addStoredKey, sessionStoragePrefix } from "./storage-service.ts";
+import { requestStudioPreviews } from "./studio-preview-service.ts";
 import {
 	assertCanRecord,
 	meterSessionById,
@@ -83,6 +85,7 @@ interface CreateSegmentData {
 	durationMs: number;
 	sizeBytes: bigint;
 	checksum?: string;
+	previewPartStart?: number;
 	// Raw-PCM segments only (undefined for every other track type).
 	sampleRate?: number;
 	bitDepth?: number;
@@ -391,6 +394,10 @@ export async function startRecordingSession(data: StartSessionData) {
 				startedAt: new Date(),
 				selfHosted,
 				cloudBackup,
+				studioPreviewEnabled:
+					entitlements.studioPreview &&
+					isQueueConfigured() &&
+					recordingMode !== "AUDIO_ONLY",
 				targetFps,
 				videoResolution,
 				audioSampleRate,
@@ -795,6 +802,7 @@ export async function getActiveSessionBySpaceId(spaceId: string) {
 			autoGainControl: true,
 			echoCancellation: true,
 			recordingMode: true,
+			studioPreviewEnabled: true,
 			pausedMs: true,
 			pausedAt: true,
 		},
@@ -1163,6 +1171,7 @@ async function tryCompleteRecording(recordingId: string): Promise<boolean> {
 	if (rec.recordingSession.source === "SCREEN_RECORDER") {
 		void maybeFinalizeScreenSession(rec.recordingSessionId);
 	} else {
+		void requestStudioPreviews(recordingId);
 		void maybeFinalizeSession(rec.recordingSessionId);
 	}
 	return true;
@@ -1384,6 +1393,12 @@ export async function createSegment(data: CreateSegmentData) {
 			),
 		);
 
+		if (segment.previewPartStart !== null) {
+			void requestStudioPreviews(
+				participantRecordingId,
+				segment.previewPartStart,
+			);
+		}
 		return segment;
 	} catch (error) {
 		// Handle unique constraint violation (duplicate sequence number)
@@ -1396,7 +1411,15 @@ export async function createSegment(data: CreateSegmentData) {
 					},
 				},
 			});
-			if (existing) return existing;
+			if (existing) {
+				if (existing.previewPartStart !== null) {
+					void requestStudioPreviews(
+						participantRecordingId,
+						existing.previewPartStart,
+					);
+				}
+				return existing;
+			}
 			throw new Error("DUPLICATE_SEQUENCE_NUMBER");
 		}
 		throw error;

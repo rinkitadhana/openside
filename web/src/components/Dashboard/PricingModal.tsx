@@ -54,6 +54,7 @@ const plans: {
       "Upload videos",
       "Video editor",
       "AI transcripts and captions",
+      "Studio track previews before the final video is ready",
       "Livestream to YouTube and Twitch",
       "Brand presets",
       "Teleprompter",
