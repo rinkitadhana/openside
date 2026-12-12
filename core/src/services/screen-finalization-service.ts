@@ -19,7 +19,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { appendFile, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { prisma } from "../db/index.ts";
@@ -28,13 +28,13 @@ import {
 	type TimelinePart,
 	type VideoOverlay,
 	composeTimeline,
-	startsContainer,
 } from "../lib/media-compose.ts";
 import {
 	enqueueFinalize,
 	getFinalizeJobState,
 	isQueueConfigured,
 } from "../lib/queue.ts";
+import { downloadRecordingParts } from "../lib/recording-parts.ts";
 import {
 	describeSegmentGaps,
 	findSegmentGaps,
@@ -256,8 +256,6 @@ function outputMeta(meta: {
 	};
 }
 
-/** Chunk downloads kept in flight ahead of the one being written. */
-const DOWNLOAD_CONCURRENCY = 6;
 /** Session CFR fallback when the capture didn't report a usable rate. */
 const DEFAULT_FPS = 30;
 const MASTER_CRF = 18;
@@ -292,55 +290,6 @@ async function downloadChunk(key: string): Promise<Buffer | null> {
 			await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
 		}
 	}
-}
-
-/**
- * Download a track's chunks - several at a time, written in order - and split
- * them into recorder parts: every chunk that opens a fresh container is a
- * recorder restart (codec fallback, lost device, pause, periodic rotation).
- * Never holds more than a few chunks in memory.
- */
-async function downloadParts(
-	recId: string,
-	ordered: { assetKey: string; startMs: number }[],
-	tmpDir: string,
-): Promise<{ parts: TimelinePart[]; missing: number }> {
-	const parts: TimelinePart[] = [];
-	let current: TimelinePart | null = null;
-	let missing = 0;
-
-	const pending: Promise<Buffer | null>[] = [];
-	let next = 0;
-	const fill = () => {
-		while (next < ordered.length && pending.length < DOWNLOAD_CONCURRENCY) {
-			const download = downloadChunk(ordered[next]?.assetKey ?? "");
-			// Awaited below in order; this only keeps a failure that's still
-			// queued behind an earlier one from going unhandled.
-			download.catch(() => undefined);
-			pending.push(download);
-			next++;
-		}
-	};
-	fill();
-
-	for (const seg of ordered) {
-		const buf = await pending.shift();
-		fill();
-		if (!buf) {
-			missing++;
-			continue;
-		}
-		if (!current || startsContainer(buf)) {
-			current = {
-				rawPath: path.join(tmpDir, `${recId}-raw-${parts.length}.bin`),
-				startMs: seg.startMs,
-			};
-			parts.push(current);
-			await writeFile(current.rawPath, Buffer.alloc(0));
-		}
-		await appendFile(current.rawPath, buf);
-	}
-	return { parts, missing };
 }
 
 type TrackRec = {
@@ -421,7 +370,12 @@ async function fetchTrack(
 		notes.push(gapNote);
 	}
 
-	const { parts, missing } = await downloadParts(rec.id, ordered, tmpDir);
+	const { parts, missing } = await downloadRecordingParts(
+		rec.id,
+		ordered,
+		tmpDir,
+		downloadChunk,
+	);
 	if (parts.length === 0) throw new Error("No chunk objects could be read");
 	if (missing > 0) {
 		notes.push(`${missing} chunk object(s) were missing from storage`);
