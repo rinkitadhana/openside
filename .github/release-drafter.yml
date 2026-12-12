@@ -1,0 +1,37 @@
+name-template: 'Openside v$RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+tag-prefix: v
+category-template: '### $TITLE'
+change-template: '- $TITLE (#$NUMBER)'
+change-title-escapes: '\<*_&@#`[]'
+no-changes-template: ''
+template: |
+  $CHANGES
+
+categories:
+  - type: pre-exclude
+    when:
+      label: skip-changelog
+  - title: Breaking changes
+    exclusive: true
+    semver-increment: major
+    when:
+      - labels: [breaking-change, major]
+      - conventional:
+          breaking: true
+  - title: New features
+    exclusive: true
+    semver-increment: minor
+    when:
+      - labels: [feature, enhancement, minor]
+      - conventional:
+          type: feat
+  - title: Bug fixes
+    exclusive: true
+    semver-increment: patch
+    when:
+      - labels: [bug, bugfix, fix]
+      - conventional:
+          type: fix
+  - title: Improvements
+    semver-increment: patch
