@@ -30,7 +30,7 @@ jobs:
         run: |
           latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           if [[ -z "$latest" ]]; then
-            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+            echo "version=1.0.0" >> "$GITHUB_OUTPUT"
             echo "from=f9d35747132027c95f904351f17c6913bdfa9f1f" >> "$GITHUB_OUTPUT"
             echo "header<<EOF" >> "$GITHUB_OUTPUT"
             sed '1,/^## Unreleased$/d' CHANGELOG.md >> "$GITHUB_OUTPUT"

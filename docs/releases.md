@@ -6,19 +6,19 @@ Each push to `main` refreshes one GitHub release draft. A maintainer decides whe
 
 Write PR titles that explain what changed for users. Add a label or use a conventional title before merging. The largest applicable version bump wins.
 
-| Change | Label or title | Example after v0.1.0 |
+| Change | Label or title | Example after v1.0.0 |
 | --- | --- | --- |
-| Breaking change | `breaking-change`, `major`, or `feat!:` | v1.0.0 |
-| New feature | `feature`, `enhancement`, `minor`, or `feat:` | v0.2.0 |
-| Fix | `bug`, `bugfix`, `fix`, or `fix:` | v0.1.1 |
-| Other improvement | Unlabelled PR | v0.1.1 |
+| Breaking change | `breaking-change`, `major`, or `feat!:` | v2.0.0 |
+| New feature | `feature`, `enhancement`, `minor`, or `feat:` | v1.1.0 |
+| Fix | `bug`, `bugfix`, `fix`, or `fix:` | v1.0.1 |
+| Other improvement | Unlabelled PR | v1.0.1 |
 | Internal change | `skip-changelog` | Omitted |
 
-The first draft starts at `v0.1.0`. The **Unreleased** section in [CHANGELOG.md](../CHANGELOG.md) covers the project through commit `f9d3574`. Later drafts start from the previous stable release.
+The first draft starts at `v1.0.0`. The **Unreleased** section in [CHANGELOG.md](../CHANGELOG.md) covers the project through commit `f9d3574`. Later drafts start from the previous stable release.
 
 ## Publishing a milestone
 
-1. Open **Releases** on GitHub and edit the draft. Verify the target commit, CI results, and proposed tag. Choose `v1.0.0` manually when ready for the first stable release if needed.
+1. Open **Releases** on GitHub and edit the draft. Verify the target commit, CI results, and proposed tag.
 2. Check the merged PRs and add highlights from direct commits. Review access requirements and any upgrade steps. Make final edits just before publishing because the next push can regenerate the draft.
 3. Select **Publish release**. GitHub creates the tag, and the Releases workflow copies the approved notes to the changelog and updates the README badge on `main`.
 
