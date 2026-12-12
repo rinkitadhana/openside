@@ -173,7 +173,10 @@ async function processExportJob(job: Job<ExportJob>): Promise<void> {
 	});
 }
 
+import { transcribeStudioBatch } from "./services/studio-transcription-service.ts";
+
 async function processTranscribeJob(job: Job<TranscribeJob>): Promise<void> {
+	if ("recordingId" in job.data) return transcribeStudioBatch(job.data);
 	console.log(
 		`[Worker:transcribe] picked job ${job.id} for transcript ${job.data.transcriptId}`,
 	);

@@ -40,6 +40,7 @@ export interface RecordingSession {
   echoCancellation?: boolean;
   recordingMode?: "VIDEO_AND_AUDIO" | "AUDIO_ONLY";
   studioPreviewEnabled?: boolean;
+  studioDraftTranscript?: boolean;
   createdAt: string;
   space?: {
     id: string;
@@ -143,6 +144,7 @@ export interface StartSessionPayload {
   participantSessionId: string;
   /** Per-session cloud backup opt-in (honored only when the plan allows it). */
   cloudBackup?: boolean;
+  studioDraftTranscript?: boolean;
 }
 
 export interface StopSessionPayload {

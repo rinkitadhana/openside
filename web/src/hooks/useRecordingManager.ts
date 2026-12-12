@@ -96,6 +96,7 @@ interface RecordingStartedData {
   echoCancellation: boolean;
   recordingMode: "VIDEO_AND_AUDIO" | "AUDIO_ONLY";
   studioPreviewEnabled?: boolean;
+  studioDraftTranscript?: boolean;
   pausedMs?: number;
   pausedAt?: number | null;
 }
@@ -135,6 +136,7 @@ interface UseRecordingManagerOptions {
   isHost: boolean;
   /** Per-session cloud backup opt-in (PRO/self-host; ignored server-side otherwise). */
   cloudBackup?: boolean;
+  studioDraftTranscript?: boolean;
   /** Reads the participant's current local A/V MediaStream on demand. */
   getLiveStream?: () => MediaStream | null;
   /** Whether the participant's camera is on - i.e. whether video is expected. */
@@ -147,6 +149,7 @@ interface UseRecordingManagerOptions {
 }
 
 interface UseRecordingManagerReturn {
+  draftTranscriptActive: boolean;
   pcmCaptureState: PcmCaptureState;
   resumePcmFromGesture: () => void;
   recordingState: RecordingState;
@@ -261,6 +264,7 @@ function startDataFromSession(session: RecordingSession): RecordingStartedData {
     recordingMode:
       session.recordingMode === "AUDIO_ONLY" ? "AUDIO_ONLY" : "VIDEO_AND_AUDIO",
     studioPreviewEnabled: session.studioPreviewEnabled,
+    studioDraftTranscript: session.studioDraftTranscript,
     pausedMs: session.pausedMs ?? 0,
     pausedAt: session.pausedAt ? new Date(session.pausedAt).getTime() : null,
   };
@@ -296,6 +300,7 @@ export default function useRecordingManager(
     participantSessionId,
     isHost,
     cloudBackup,
+    studioDraftTranscript,
     getLiveStream,
     cameraEnabled,
     micEnabled,
@@ -1412,6 +1417,7 @@ export default function useRecordingManager(
           spaceRecordingSessionId: generateRecordingSessionId(),
           participantSessionId,
           cloudBackup: cloudBackup === true,
+          studioDraftTranscript: studioDraftTranscript === true,
         });
 
         streamRef.current = stream;
@@ -1452,6 +1458,7 @@ export default function useRecordingManager(
       stopRequestFailed,
       startSessionMutation,
       cloudBackup,
+      studioDraftTranscript,
       handleRecordingStarted,
     ],
   );
@@ -1868,6 +1875,7 @@ export default function useRecordingManager(
   }, [recordingState, isHost, sessionId]);
 
   return {
+    draftTranscriptActive: startDataRef.current?.studioDraftTranscript === true,
     pcmCaptureState: pcmCapture.captureState,
     resumePcmFromGesture: pcmCapture.resumeFromGesture,
     recordingState,

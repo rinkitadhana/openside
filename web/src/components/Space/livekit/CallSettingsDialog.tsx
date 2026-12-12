@@ -205,7 +205,7 @@ const CallSettingsDialog = ({
   const isAudioOnly = useIsAudioOnlyCall();
   // Settings are snapshotted per recording - changing them mid-recording
   // would leave participants capturing with mismatched settings.
-  const { recordingState } = useRecordingContext();
+  const { recordingState, draftTranscriptAllowed, draftTranscriptRequested, setDraftTranscriptRequested } = useRecordingContext();
   const isRecordingActive = (
     ["starting", "countdown", "recording", "stopping"] as const
   ).some((state) => state === recordingState);
@@ -1032,6 +1032,22 @@ const CallSettingsDialog = ({
               {tab === "general" && renderGeneralTab()}
               {tab === "audio" && renderAudioTab()}
               {tab === "video" && renderVideoTab()}
+              {tab === "recording" && draftTranscriptAllowed && !isRecordingActive && (
+                <label className="flex cursor-pointer items-start gap-3 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={draftTranscriptRequested}
+                    onChange={(event) => setDraftTranscriptRequested(event.target.checked)}
+                    className="mt-1 accent-foreground"
+                  />
+                  <span>
+                    Draft transcript for the next recording
+                    <span className="mt-1 block text-xs text-fg-muted">
+                      Microphone audio is sent to Groq while you record. Draft text appears in the Studio project.
+                    </span>
+                  </span>
+                </label>
+              )}
               {tab === "recording" && user && (
                 <RecordingSettings
                   variant="call"

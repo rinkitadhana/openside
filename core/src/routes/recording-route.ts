@@ -16,6 +16,7 @@ import {
 	stopSessionController,
 	unshareSpaceSessionController,
 } from "../controllers/recording-controller";
+import { getStudioDraftTranscriptController } from "../controllers/recording-controller.ts";
 import { getCaptureHealthController } from "../controllers/recording-health-controller.ts";
 import {
 	createScreenCommentController,
@@ -251,5 +252,11 @@ router.post(
 	presignSegmentUploadController,
 );
 router.post("/segment", optionalAuthMiddleware, createSegmentController);
+
+router.get(
+	"/studio/:sessionId/draft-transcript",
+	authMiddleware,
+	getStudioDraftTranscriptController,
+);
 
 export default router;

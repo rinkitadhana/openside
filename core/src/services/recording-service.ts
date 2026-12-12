@@ -46,7 +46,10 @@ import {
 	resumeSessionMetering,
 } from "./usage-service.ts";
 
+import { requestStudioTranscript } from "./studio-transcription-service.ts";
+
 interface StartSessionData {
+	studioDraftTranscript?: boolean;
 	spaceId: string;
 	spaceRecordingSessionId: string;
 	/** Per-session cloud backup opt-in (only honored when the plan allows it). */
@@ -291,6 +294,7 @@ export async function startRecordingSession(data: StartSessionData) {
 			host: {
 				select: {
 					cloudBackupEnabled: true,
+					selfHostConfig: { select: { groqApiKey: true } },
 					targetFps: true,
 					videoResolution: true,
 					audioSampleRate: true,
@@ -333,6 +337,16 @@ export async function startRecordingSession(data: StartSessionData) {
 		invalidateSpaceInfraCache(spaceId);
 	}
 	const entitlements = await assertCanRecord(space.hostId, selfHosted);
+	const studioDraftTranscript =
+		data.studioDraftTranscript === true && entitlements.editor;
+	if (
+		studioDraftTranscript &&
+		(!isQueueConfigured() ||
+			!(selfHosted
+				? space.host.selfHostConfig?.groqApiKey
+				: process.env.GROQ_API_KEY?.trim()))
+	)
+		throw new Error("STUDIO_TRANSCRIPT_UNAVAILABLE");
 	const wantsBackup =
 		data.cloudBackup === undefined
 			? space.host.cloudBackupEnabled
@@ -394,6 +408,7 @@ export async function startRecordingSession(data: StartSessionData) {
 				startedAt: new Date(),
 				selfHosted,
 				cloudBackup,
+				studioDraftTranscript,
 				studioPreviewEnabled:
 					entitlements.studioPreview &&
 					isQueueConfigured() &&
@@ -803,6 +818,7 @@ export async function getActiveSessionBySpaceId(spaceId: string) {
 			echoCancellation: true,
 			recordingMode: true,
 			studioPreviewEnabled: true,
+			studioDraftTranscript: true,
 			pausedMs: true,
 			pausedAt: true,
 		},
@@ -1172,6 +1188,7 @@ async function tryCompleteRecording(recordingId: string): Promise<boolean> {
 		void maybeFinalizeScreenSession(rec.recordingSessionId);
 	} else {
 		void requestStudioPreviews(recordingId);
+		void requestStudioTranscript(recordingId);
 		void maybeFinalizeSession(rec.recordingSessionId);
 	}
 	return true;
@@ -1393,6 +1410,12 @@ export async function createSegment(data: CreateSegmentData) {
 			),
 		);
 
+		if (segment.assetKey.includes(`/${participantRecordingId}/pcm/`)) {
+			void requestStudioTranscript(
+				participantRecordingId,
+				segment.sequenceNumber,
+			);
+		}
 		if (segment.previewPartStart !== null) {
 			void requestStudioPreviews(
 				participantRecordingId,
@@ -1412,6 +1435,12 @@ export async function createSegment(data: CreateSegmentData) {
 				},
 			});
 			if (existing) {
+				if (existing.assetKey.includes(`/${participantRecordingId}/pcm/`)) {
+					void requestStudioTranscript(
+						participantRecordingId,
+						existing.sequenceNumber,
+					);
+				}
 				if (existing.previewPartStart !== null) {
 					void requestStudioPreviews(
 						participantRecordingId,

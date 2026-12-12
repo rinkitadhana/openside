@@ -1629,6 +1629,11 @@ const LiveKitControls = ({
         >
           {formatRecordingDuration(recording.recordingDurationMs)}
         </span>
+        {recording.draftTranscriptActive && (
+          <span role="status" className="text-xs text-fg-muted">
+            Audio transcribed by Groq
+          </span>
+        )}
         {(recording.isAudioStarting || waitingForUpload) && (
           <span role="status" className="text-xs text-fg-muted">
             {recording.isAudioStarting ? "Starting audio…" : "Waiting for first upload…"}

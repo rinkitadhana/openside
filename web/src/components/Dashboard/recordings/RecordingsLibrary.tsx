@@ -53,6 +53,7 @@ import type {
 } from "@/types/recordingTypes";
 import OutputCard from "./OutputCard";
 import StudioTrackPreview from "./StudioTrackPreview";
+import StudioDraftTranscript from "./StudioDraftTranscript";
 import { useStudioPreviewParts } from "@/hooks/useStudioPreview";
 import RecordingDescription from "./RecordingDescription";
 import ProjectCard from "./ProjectCard";
@@ -883,6 +884,9 @@ const SpaceOutputs = ({
             </div>
           ) : (
             <TrackPlayer output={activeOutput} />
+          )}
+          {canManage && usage?.subscribed === true && activeTake.session?.studioDraftTranscript && (
+            <StudioDraftTranscript key={activeTake.id} sessionId={activeTake.id} />
           )}
           {/* Keyed per recording so an unsaved edit never carries across. */}
           <RecordingDescription

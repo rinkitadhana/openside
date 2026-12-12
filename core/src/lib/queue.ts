@@ -64,8 +64,12 @@ export interface EditorPrepareJob {
 }
 
 /** Transcribe one Transcript row (transcription-service). */
-export interface TranscribeJob {
-	transcriptId: string;
+export type TranscribeJob = { transcriptId: string } | StudioTranscriptJob;
+
+export interface StudioTranscriptJob {
+	recordingId: string;
+	startSequence: number;
+	endSequence: number;
 }
 
 /** Render one EditExport row (editor-export-service). */
@@ -271,6 +275,25 @@ export async function enqueueStudioPreview(
 			),
 		});
 		await wakeWorker(QUEUE_ROLES[STUDIO_PREVIEW_QUEUE]);
+	} finally {
+		endProducerOperation();
+	}
+}
+
+export async function enqueueStudioTranscript(
+	job: StudioTranscriptJob,
+): Promise<void> {
+	if (!isQueueConfigured()) return;
+	beginProducerOperation();
+	try {
+		await getTranscribeQueue().add("studio-transcript", job, {
+			...DEFAULT_JOB_OPTS,
+			jobId: safeJobId(
+				"studio-transcript",
+				`${job.recordingId}-${job.startSequence}-${job.endSequence}`,
+			),
+		});
+		await wakeWorker(QUEUE_ROLES[TRANSCRIBE_QUEUE]);
 	} finally {
 		endProducerOperation();
 	}
