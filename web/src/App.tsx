@@ -133,10 +133,15 @@ const App = () => {
           </ProtectedRoute>
         }
       />
-      {/* The old editor picker is gone - editing starts from a recording. */}
       <Route
         path="/dashboard/editor"
-        element={<Navigate to="/dashboard/project" replace />}
+        element={
+          <ProtectedRoute>
+            <DashboardWrapper>
+              <DashboardProjectPage editorEntry />
+            </DashboardWrapper>
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/dashboard/editor/:sessionId"
