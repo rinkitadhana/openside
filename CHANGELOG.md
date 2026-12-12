@@ -1,6 +1,6 @@
 # Openside changelog
 
-## Unreleased
+## [v1.0.0](https://github.com/rinkitadhana/openside/releases/tag/v1.0.0) — 2026-12-12
 
 Openside brings recording, editing, and sharing into one workspace. Record a conversation with separate tracks for each participant, or capture your screen and share the result with a link.
 
