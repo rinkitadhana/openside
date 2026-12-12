@@ -25,6 +25,7 @@ import {
   type RefObject,
 } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth as useClerkAuth } from "@clerk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import CountdownOverlay from "@/components/Space/recording/CountdownOverlay";
 
@@ -33,6 +34,7 @@ import CountdownOverlay from "@/components/Space/recording/CountdownOverlay";
 const ScreenRecorderPanel = lazy(() => import("./ScreenRecorderPanel"));
 import { useGetMe } from "@/hooks/useUserQuery";
 import { toast } from "@/lib/toast";
+import type { LocalRecordingPreview } from "@/lib/localRecordingPreview";
 import useScreenRecordingManager, {
   type ScreenRecordingState,
 } from "@/hooks/useScreenRecordingManager";
@@ -70,6 +72,8 @@ interface ScreenRecordingContextValue {
   uploadProgress: number;
   error: string | null;
   completedSessionId: string | null;
+  localPreview: LocalRecordingPreview | null;
+  clearLocalPreview: (sessionId: string) => void;
   /** Turns on whatever the layout needs (prompting for the screen), then
    *  starts the countdown. */
   startRecording: () => Promise<void>;
@@ -137,6 +141,7 @@ const ScreenRecordingProvider = ({ children }: { children: ReactNode }) => {
     stopAll,
   } = useLocalMedia();
   const { data: user } = useGetMe();
+  const { userId } = useClerkAuth();
   const [isOpen, setIsOpen] = useState(false);
 
   // Title/description (held in a ref so the manager reads the latest at start).
@@ -226,6 +231,7 @@ const ScreenRecordingProvider = ({ children }: { children: ReactNode }) => {
   }, [getStreams]);
 
   const manager = useScreenRecordingManager({
+    ownerId: userId,
     buildStreams,
     getInfo: () => infoRef.current,
     getComposition: () => ({
@@ -271,6 +277,7 @@ const ScreenRecordingProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const openRecorder = useCallback(() => {
+    if (isActive) return;
     // Opened from a click, so the audio engine can wake for the blips.
     prepareCallSounds();
     if (releaseTimerRef.current) {
@@ -296,6 +303,7 @@ const ScreenRecordingProvider = ({ children }: { children: ReactNode }) => {
       void Promise.all(starts).finally(() => setIsStartingMedia(false));
     }
   }, [
+    isActive,
     isCameraEnabled,
     isMicrophoneEnabled,
     toggleCamera,
@@ -303,15 +311,18 @@ const ScreenRecordingProvider = ({ children }: { children: ReactNode }) => {
     setLayout,
   ]);
 
-  const closeRecorder = useCallback(() => {
-    if (isActive) return;
+  const hideRecorder = useCallback(() => {
     setIsOpen(false);
     if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current);
     releaseTimerRef.current = setTimeout(() => {
       releaseTimerRef.current = null;
       stopAll();
     }, PANEL_EXIT_MS);
-  }, [isActive, stopAll]);
+  }, [stopAll]);
+
+  const closeRecorder = useCallback(() => {
+    if (!isActive) hideRecorder();
+  }, [isActive, hideRecorder]);
 
   const startRecording = useCallback(async () => {
     const state = manager.recordingState;
@@ -392,6 +403,18 @@ const ScreenRecordingProvider = ({ children }: { children: ReactNode }) => {
   const queryClient = useQueryClient();
   const openedSessionRef = useRef<string | null>(null);
   const { completedSessionId } = manager;
+  const localPreview =
+    manager.localPreview?.ownerId === userId ? manager.localPreview : null;
+  useEffect(() => {
+    if (!localPreview || openedSessionRef.current === localPreview.sessionId) {
+      return;
+    }
+    openedSessionRef.current = localPreview.sessionId;
+    void queryClient.invalidateQueries({ queryKey: ["screen-recordings"] });
+    hideRecorder();
+    navigate(`/dashboard/project/screen/${localPreview.sessionId}`);
+  }, [localPreview, hideRecorder, navigate, queryClient]);
+
   useEffect(() => {
     if (manager.recordingState !== "complete" || !completedSessionId) return;
     if (openedSessionRef.current === completedSessionId) return;
@@ -426,6 +449,8 @@ const ScreenRecordingProvider = ({ children }: { children: ReactNode }) => {
       uploadProgress: manager.uploadProgress,
       error: manager.error,
       completedSessionId: manager.completedSessionId,
+      localPreview,
+      clearLocalPreview: manager.clearLocalPreview,
       startRecording,
       stopRecording,
       pauseRecording: manager.pauseRecording,
@@ -450,6 +475,7 @@ const ScreenRecordingProvider = ({ children }: { children: ReactNode }) => {
       isStartingMedia,
       closeRecorder,
       manager,
+      localPreview,
       isActive,
       startRecording,
       stopRecording,

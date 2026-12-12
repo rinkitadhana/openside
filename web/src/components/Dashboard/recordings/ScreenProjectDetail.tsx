@@ -1,3 +1,5 @@
+import LocalScreenPreview from "./LocalScreenPreview";
+import { useScreenRecordingContext } from "@/components/ScreenRecorder/ScreenRecordingProvider";
 import { useEffect, useRef, useState, type Ref } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -248,6 +250,10 @@ const ScreenProjectDetailSkeleton = () => (
 );
 
 const ScreenProjectDetail = ({ sessionId }: { sessionId: string }) => {
+  const { localPreview, clearLocalPreview, recordingState, uploadProgress } =
+    useScreenRecordingContext();
+  const previewParts =
+    localPreview?.sessionId === sessionId ? localPreview.parts : undefined;
   const navigate = useNavigate();
   const titleRef = useRef<InlineTitleHandle>(null);
   const playerRef = useRef<VideoPlayerHandle>(null);
@@ -287,6 +293,57 @@ const ScreenProjectDetail = ({ sessionId }: { sessionId: string }) => {
     }
   }, [rec?.status]);
 
+  const outputs = rec?.outputs ?? {};
+  const screenVideoKind: ScreenOutputKind | null = outputs.both?.key
+    ? "both"
+    : outputs.screen?.key
+      ? "screen"
+      : outputs.camera?.key
+        ? "camera"
+        : null;
+  useEffect(() => {
+    if ((screenVideoKind || rec?.status === "FAILED") && previewParts) {
+      clearLocalPreview(sessionId);
+    }
+  }, [
+    clearLocalPreview,
+    previewParts,
+    rec?.status,
+    screenVideoKind,
+    sessionId,
+  ]);
+
+  if (!screenVideoKind && previewParts && rec?.status !== "FAILED") {
+    const status =
+      recordingState === "uploading"
+        ? `Uploading the recording (${uploadProgress}%). Keep this tab open.`
+        : recordingState === "stopping"
+          ? "Saving the recording. Keep this tab open."
+          : recordingState === "error"
+            ? "The recording could not be saved. You can watch the preview in this tab."
+            : "The final video is being prepared.";
+    return (
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-2">
+        <button
+          type="button"
+          onClick={() => navigate("/dashboard/project")}
+          className="flex h-9 w-fit items-center gap-2 rounded-lg border border-border bg-muted px-3 text-sm font-medium text-foreground"
+        >
+          <FiChevronLeft className="size-4" />
+          All projects
+        </button>
+        {rec?.title && (
+          <h1 className="text-lg font-semibold text-foreground">{rec.title}</h1>
+        )}
+        <LocalScreenPreview
+          key={sessionId}
+          parts={previewParts}
+          status={status}
+          onError={() => clearLocalPreview(sessionId)}
+        />
+      </div>
+    );
+  }
   if (isLoading) return <ScreenProjectDetailSkeleton />;
 
   if (!rec) {
@@ -314,15 +371,6 @@ const ScreenProjectDetail = ({ sessionId }: { sessionId: string }) => {
     );
   }
 
-  const outputs = rec.outputs ?? {};
-  // Camera-only takes have just the camera video.
-  const screenVideoKind: ScreenOutputKind | null = outputs.both?.key
-    ? "both"
-    : outputs.screen?.key
-      ? "screen"
-      : outputs.camera?.key
-        ? "camera"
-        : null;
   const screenVideoOutput = screenVideoKind
     ? rec.outputs?.[screenVideoKind]
     : undefined;
@@ -341,6 +389,7 @@ const ScreenProjectDetail = ({ sessionId }: { sessionId: string }) => {
     // for the library immediately and let the request finish in the background
     // (it rolls the card back and toasts if the server rejects it).
     setDeleteConfirmOpen(false);
+    clearLocalPreview(sessionId);
     navigate("/dashboard/project");
     deleteRecording.mutate(rec.id);
   };

@@ -19,6 +19,10 @@ import { isAxiosError } from "axios";
 import api from "@/lib/axiosInstance";
 import { callSoundDurationMs, playCallSound } from "@/lib/callSounds";
 import { toast } from "@/lib/toast";
+import {
+  createLocalRecordingPreview,
+  type LocalRecordingPreview,
+} from "@/lib/localRecordingPreview";
 import useChunkUploader from "./useChunkUploader";
 import { sendUsageHeartbeat } from "./useUsage";
 import useScreenLocalRecording, {
@@ -50,6 +54,7 @@ const SCREEN_ENDPOINTS = {
 };
 
 interface UseScreenRecordingManagerOptions {
+  ownerId?: string | null;
   /** Builds the per-track streams at the moment recording begins. */
   buildStreams: () => ScreenStreams;
   /** User-provided title/description, read when the session is created. */
@@ -69,6 +74,8 @@ interface UseScreenRecordingManagerReturn {
   error: string | null;
   /** Session id of the last take that finished saving (for "open it" links). */
   completedSessionId: string | null;
+  localPreview: LocalRecordingPreview | null;
+  clearLocalPreview: (sessionId: string) => void;
   toggleRecording: () => void;
   pauseRecording: () => void;
   resumeRecording: () => void;
@@ -122,6 +129,7 @@ function recordingPayloadFor(trackType: ScreenTrackType, stream: MediaStream) {
 }
 
 export default function useScreenRecordingManager({
+  ownerId,
   buildStreams,
   getInfo,
   getComposition,
@@ -133,6 +141,18 @@ export default function useScreenRecordingManager({
   const [completedSessionId, setCompletedSessionId] = useState<string | null>(
     null,
   );
+
+  const [localPreview, setLocalPreview] =
+    useState<LocalRecordingPreview | null>(null);
+  const capturePreviewRef = useRef<{
+    ownerId: string;
+    capture: ReturnType<typeof createLocalRecordingPreview>;
+  } | null>(null);
+  const clearLocalPreview = useCallback((sessionId: string) => {
+    setLocalPreview((preview) =>
+      preview?.sessionId === sessionId ? null : preview,
+    );
+  }, []);
 
   // session client id + backend ids.
   const clientSessionIdRef = useRef<string | null>(null);
@@ -218,7 +238,19 @@ export default function useScreenRecordingManager({
   const stopRecordingRef = useRef<(() => Promise<void>) | null>(null);
 
   const recorder = useScreenLocalRecording({
-    onChunkReady: (trackType, chunk) => enqueueChunk(trackType, chunk),
+    onChunkReady: (trackType, chunk, partId) => {
+      enqueueChunk(trackType, chunk);
+      const primaryTrack = recordingIdsRef.current.combined
+        ? "combined"
+        : "camera";
+      if (!discardingRef.current && trackType === primaryTrack) {
+        capturePreviewRef.current?.capture.append(
+          partId,
+          chunk.blob,
+          chunk.mimeType,
+        );
+      }
+    },
     // A track's recorder couldn't be restarted even after retries. Without
     // the screen there's nothing left worth recording, so save what was
     // captured; a lost camera just leaves the rest of the take camera-less.
@@ -279,6 +311,10 @@ export default function useScreenRecordingManager({
       setRecordingState("starting");
       setError(null);
       setCompletedSessionId(null);
+      setLocalPreview(null);
+      capturePreviewRef.current = ownerId
+        ? { ownerId, capture: createLocalRecordingPreview() }
+        : null;
       recordingIdsRef.current = {};
       pendingChunksRef.current = [];
 
@@ -355,6 +391,7 @@ export default function useScreenRecordingManager({
         );
       }, COUNTDOWN_SECONDS * 1000);
     } catch (err) {
+      capturePreviewRef.current = null;
       // Out of metered recording credit - show the upgrade CTA, not an error.
       if (
         isAxiosError(err) &&
@@ -375,7 +412,14 @@ export default function useScreenRecordingManager({
       setError(message);
       setRecordingState("error");
     }
-  }, [beginRecording, buildStreams, getInfo, getComposition, prepareLocal]);
+  }, [
+    ownerId,
+    beginRecording,
+    buildStreams,
+    getInfo,
+    getComposition,
+    prepareLocal,
+  ]);
 
   // Usage heartbeat while recording: credits metered seconds server-side (a
   // crashed tab still counts what ran), warns near the limit, and reacts to a
@@ -437,6 +481,7 @@ export default function useScreenRecordingManager({
     async (nextState: ScreenRecordingState = "idle") => {
       clearCountdown();
       cancelPreparedLocal();
+      capturePreviewRef.current = null;
       if (sessionIdRef.current) {
         await api
           .delete(`/recording/screen/${sessionIdRef.current}`)
@@ -467,6 +512,13 @@ export default function useScreenRecordingManager({
       setRecordingState("stopping");
       const recordedCounts = await stopLocal();
       flushPendingChunks();
+
+      const local = capturePreviewRef.current;
+      capturePreviewRef.current = null;
+      const parts = local?.capture.finish();
+      if (local && sessionId && parts?.length) {
+        setLocalPreview({ ownerId: local.ownerId, sessionId, parts });
+      }
 
       // Report how many chunks each track RECORDED, right away. The server
       // completes a track when the last of them lands, so a slow uplink can't
@@ -588,6 +640,7 @@ export default function useScreenRecordingManager({
 
       const sessionId = sessionIdRef.current;
       discardingRef.current = true;
+      capturePreviewRef.current = null;
       setRecordingState(restarting ? "starting" : "stopping");
       try {
         await stopLocal();
@@ -646,6 +699,8 @@ export default function useScreenRecordingManager({
     uploadProgress,
     error,
     completedSessionId,
+    localPreview,
+    clearLocalPreview,
     toggleRecording,
     pauseRecording,
     resumeRecording,
