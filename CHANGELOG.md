@@ -1,5 +1,18 @@
 # Openside changelog
 
+## [v1.0.1](https://github.com/rinkitadhana/openside/releases/tag/v1.0.1) — 2026-12-12
+
+### Bug fixes
+
+- A one-time Self-host license now unlocks the same paid tools as Pro, including the editor, video uploads, guest recording requests, livestreaming, early Studio track previews and draft transcripts. Existing license holders get access automatically, even if a previous Pro subscription has expired. (#34)
+- Pricing cards, settings and feature prompts now show both paid options.
+
+### Recording limits
+
+Pro includes 20 hours of managed recording per month. Self-host includes unlimited recording on your own LiveKit and R2 infrastructure. This patch requires no database migration.
+
+[All changes since v1.0.0](https://github.com/rinkitadhana/openside/compare/v1.0.0...4ca6a4e3befb69b6673955c1feb27cb21d826ce3)
+
 ## [v1.0.0](https://github.com/rinkitadhana/openside/releases/tag/v1.0.0) — 2026-12-12
 
 Openside brings recording, editing, and sharing into one workspace. Record a conversation with separate tracks for each participant, or capture your screen and share the result with a link.
