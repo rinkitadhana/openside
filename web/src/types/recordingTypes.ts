@@ -39,6 +39,7 @@ export interface RecordingSession {
   autoGainControl?: boolean;
   echoCancellation?: boolean;
   recordingMode?: "VIDEO_AND_AUDIO" | "AUDIO_ONLY";
+  studioPreviewEnabled?: boolean;
   createdAt: string;
   space?: {
     id: string;

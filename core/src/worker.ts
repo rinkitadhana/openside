@@ -24,6 +24,8 @@ import {
 	FINALIZE_QUEUE,
 	type FinalizeJob,
 	QUEUE_ROLES,
+	STUDIO_PREVIEW_QUEUE,
+	type StudioPreviewJob,
 	TRANSCODE_QUEUE,
 	TRANSCRIBE_QUEUE,
 	type TranscodeJob,
@@ -33,6 +35,7 @@ import {
 	getEditorPrepareQueue,
 	getExportQueue,
 	getFinalizeQueue,
+	getStudioPreviewQueue,
 	getTranscodeQueue,
 	getTranscribeQueue,
 	isQueueConfigured,
@@ -50,6 +53,7 @@ import {
 	requestTrackFinalize,
 } from "./services/finalization-service.ts";
 import { finalizeScreenSession } from "./services/screen-finalization-service.ts";
+import { packageStudioPreview } from "./services/studio-preview-service.ts";
 import { runTranscription } from "./services/transcription-service.ts";
 
 if (!isQueueConfigured()) {
@@ -211,6 +215,11 @@ const QUEUE_DEFINITIONS: QueueDefinition[] = [
 		process: processTranscribeJob,
 		getQueue: getTranscribeQueue,
 	},
+	{
+		name: STUDIO_PREVIEW_QUEUE,
+		process: (job: Job<StudioPreviewJob>) => packageStudioPreview(job.data),
+		getQueue: getStudioPreviewQueue,
+	},
 ];
 
 const ownedQueues = QUEUE_DEFINITIONS.filter(
@@ -259,7 +268,7 @@ function createConsumers(): Consumers {
 		const connection = createConnection();
 		const worker = new Worker(definition.name, definition.process, {
 			connection,
-			concurrency,
+			concurrency: definition.name === STUDIO_PREVIEW_QUEUE ? 1 : concurrency,
 			// A multi-hour encode runs in a child process, but a long GC pause or a
 			// big chunk download can still delay the lock renewal; a lost lock
 			// makes BullMQ hand the same job to a second worker mid-encode.

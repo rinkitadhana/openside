@@ -28,6 +28,7 @@ export interface RecordingStartedPayload {
 	autoGainControl: boolean;
 	echoCancellation: boolean;
 	recordingMode: "VIDEO_AND_AUDIO" | "AUDIO_ONLY";
+	studioPreviewEnabled: boolean;
 	/** Pause state at the time of sending - see RecordingPausePayload. */
 	pausedMs: number;
 	pausedAt: number | null;
@@ -80,6 +81,7 @@ export function buildRecordingStartedPayload(session: {
 	autoGainControl: boolean;
 	echoCancellation: boolean;
 	recordingMode: string;
+	studioPreviewEnabled?: boolean;
 	pausedMs?: number;
 	pausedAt?: Date | null;
 }): RecordingStartedPayload {
@@ -96,6 +98,7 @@ export function buildRecordingStartedPayload(session: {
 		echoCancellation: session.echoCancellation,
 		recordingMode:
 			session.recordingMode === "AUDIO_ONLY" ? "AUDIO_ONLY" : "VIDEO_AND_AUDIO",
+		studioPreviewEnabled: session.studioPreviewEnabled === true,
 		pausedMs: session.pausedMs ?? 0,
 		pausedAt: session.pausedAt?.getTime() ?? null,
 	};

@@ -45,12 +45,15 @@ import {
 } from "@/hooks/useRecording";
 import { useScreenRecordings } from "@/hooks/useScreenRecordings";
 import { useGetMe } from "@/hooks/useUserQuery";
+import { useUsage } from "@/hooks/useUsage";
 import type { DownloadFormat, FinalOutput } from "@/types/outputTypes";
 import type {
   ParticipantRecording,
   RecordingSession,
 } from "@/types/recordingTypes";
 import OutputCard from "./OutputCard";
+import StudioTrackPreview from "./StudioTrackPreview";
+import { useStudioPreviewParts } from "@/hooks/useStudioPreview";
 import RecordingDescription from "./RecordingDescription";
 import ProjectCard from "./ProjectCard";
 import ScreenRecordingsSection from "./ScreenRecordingsSection";
@@ -475,9 +478,13 @@ const useTick = (intervalMs: number) => {
 const ProcessingTrackCard = ({
   track,
   index,
+  onPreview,
+  selected,
 }: {
   track: ParticipantRecording;
   index: number;
+  onPreview?: () => void;
+  selected?: boolean;
 }) => {
   const now = useTick(1000);
   const failed = track.status === "FAILED";
@@ -527,11 +534,22 @@ const ProcessingTrackCard = ({
           </div>
         )}
       </div>
+      {onPreview && (
+        <button
+          type="button"
+          aria-pressed={selected}
+          className="shrink-0 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground aria-pressed:bg-muted"
+          onClick={onPreview}
+        >
+          Preview
+        </button>
+      )}
     </div>
   );
 };
 
 const SpaceOutputs = ({
+  spaceId,
   outputs,
   sessions,
   canManage,
@@ -541,6 +559,7 @@ const SpaceOutputs = ({
   onDeleteSession,
   onShareSession,
 }: {
+  spaceId: string;
   outputs: FinalOutput[];
   sessions: RecordingSession[];
   canManage: boolean;
@@ -559,6 +578,7 @@ const SpaceOutputs = ({
     Record<string, string>
   >({});
   const railResizer = useCommentsRailResizer(TRACKS_RAIL_OPTIONS);
+  const { data: usage } = useUsage(canManage);
 
   const participantOutputs = outputs.filter(
     (output) => output.type === "PER_PARTICIPANT",
@@ -695,22 +715,6 @@ const SpaceOutputs = ({
     }
   }
 
-  if (rows.length === 0 && processingBlocks.length === 0) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-20 text-center">
-        <FiVideo className="size-7 text-fg-subtle" />
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-foreground">
-            No finished recordings yet
-          </p>
-          <p className="text-xs text-fg-subtle">
-            Recordings appear here once processing completes.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   // One meeting can be recorded more than once (start → stop → start again).
   // Each run is a take, oldest first, picked from the slider.
   const rowsByTake = new Map<string, TrackRow[]>();
@@ -761,16 +765,61 @@ const SpaceOutputs = ({
   // Default to the first take; fall back to it if the chosen one was deleted.
   const activeTake =
     takes.find((take) => take.id === selectedTakeId) ?? takes[0];
+  const canPreview =
+    canManage &&
+    usage?.subscribed === true &&
+    activeTake?.session?.studioPreviewEnabled === true;
+  const { data: preparedParts = [] } = useStudioPreviewParts(
+    spaceId,
+    activeTake?.id ?? "",
+    canPreview && !!activeTake?.cooking.some(isCookingTrack),
+  );
+  const previewParts = canPreview ? preparedParts : [];
+  if (!activeTake) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-20 text-center">
+        <FiVideo className="size-7 text-fg-subtle" />
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-foreground">
+            No finished recordings yet
+          </p>
+          <p className="text-xs text-fg-subtle">
+            Recordings appear here once processing completes.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   const groupedRows = groupRowsByParticipant(activeTake.rows);
   const playableIds = groupedRows
     .flat()
     .filter((row) => row.primary.status === "READY" && row.primary.hasVideo)
     .map((row) => row.primary.id);
   const chosenTrack = selectedTrackByTake[activeTake.id];
-  const activeTrackId =
-    chosenTrack && playableIds.includes(chosenTrack)
+  const selectedFinalId = groupedRows
+    .flat()
+    .find(
+      ({ primary }) =>
+        primary.status === "READY" &&
+        primary.hasVideo &&
+        (primary.id === chosenTrack ||
+          primary.sourceRecordingId === chosenTrack),
+    )?.primary.id;
+  const activeTrackId = selectedFinalId ?? playableIds[0] ?? null;
+  const previewTrackIds = new Set(
+    previewParts
+      .filter((part) =>
+        activeTake.cooking.some((track) => track.id === part.recordingId),
+      )
+      .map((part) => part.recordingId),
+  );
+  const previewTrackId =
+    chosenTrack && previewTrackIds.has(chosenTrack)
       ? chosenTrack
-      : (playableIds[0] ?? null);
+      : selectedFinalId || activeTrackId
+        ? null
+        : previewTrackIds.values().next().value;
   const activeOutput =
     groupedRows.flat().find((row) => row.primary.id === activeTrackId)
       ?.primary ?? null;
@@ -814,7 +863,16 @@ const SpaceOutputs = ({
                 : undefined
             }
           />
-          {activeTake.processing ? (
+          {previewTrackId ? (
+            <StudioTrackPreview
+              key={previewTrackId}
+              spaceId={spaceId}
+              sessionId={activeTake.id}
+              parts={previewParts.filter(
+                (part) => part.recordingId === previewTrackId,
+              )}
+            />
+          ) : activeTake.processing ? (
             <div className="relative flex aspect-video w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-xl bg-black text-white/60 ring-1 ring-border/50">
               <FiLoader className="size-6 animate-spin" />
               <span className="text-sm">Processing your recording…</span>
@@ -871,6 +929,17 @@ const SpaceOutputs = ({
               key={track.id}
               track={track}
               index={groupedRows.length + index}
+              selected={previewTrackId === track.id}
+              onPreview={
+                previewTrackIds.has(track.id)
+                  ? () => {
+                      setSelectedTrackByTake((current) => ({
+                        ...current,
+                        [activeTake.id]: track.id,
+                      }));
+                    }
+                  : undefined
+              }
             />
           ))}
         </div>
@@ -1244,6 +1313,7 @@ export const ProjectDetail = ({ spaceId }: { spaceId: string }) => {
           )}
         </header>
         <SpaceOutputs
+          spaceId={spaceId}
           outputs={outputs ?? []}
           sessions={sessions}
           canManage={canManage}
@@ -1388,7 +1458,11 @@ const PROJECT_FILTERS: {
   { value: "upload", label: "Uploaded videos", icon: FiUploadCloud },
 ];
 
-const RecordingsLibrary = ({ editorEntry = false }: { editorEntry?: boolean }) => {
+const RecordingsLibrary = ({
+  editorEntry = false,
+}: {
+  editorEntry?: boolean;
+}) => {
   const navigate = useNavigate();
   // Kept in the URL so the choice survives opening a project and coming back.
   const [searchParams, setSearchParams] = useSearchParams();

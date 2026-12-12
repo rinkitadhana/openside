@@ -95,6 +95,7 @@ interface RecordingStartedData {
   autoGainControl: boolean;
   echoCancellation: boolean;
   recordingMode: "VIDEO_AND_AUDIO" | "AUDIO_ONLY";
+  studioPreviewEnabled?: boolean;
   pausedMs?: number;
   pausedAt?: number | null;
 }
@@ -198,6 +199,7 @@ interface TakeChunkCounts {
 interface PendingChunk {
   blob: Blob;
   sequenceNumber: number;
+  previewPartStart?: number;
   startMs: number;
   durationMs: number;
   mimeType: string;
@@ -234,7 +236,9 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function liveTracks(stream: MediaStream | null | undefined): MediaStreamTrack[] {
+function liveTracks(
+  stream: MediaStream | null | undefined,
+): MediaStreamTrack[] {
   return (stream?.getTracks() ?? []).filter(
     (track) => track.readyState === "live",
   );
@@ -256,6 +260,7 @@ function startDataFromSession(session: RecordingSession): RecordingStartedData {
     echoCancellation: session.echoCancellation ?? false,
     recordingMode:
       session.recordingMode === "AUDIO_ONLY" ? "AUDIO_ONLY" : "VIDEO_AND_AUDIO",
+    studioPreviewEnabled: session.studioPreviewEnabled,
     pausedMs: session.pausedMs ?? 0,
     pausedAt: session.pausedAt ? new Date(session.pausedAt).getTime() : null,
   };
@@ -404,9 +409,7 @@ export default function useRecordingManager(
   const pcmStartingRef = useRef(false);
   // Stands in for the camera while it's off; lives for one take.
   const blackVideoRef = useRef<BlackVideoSource | null>(null);
-  const sourceSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
+  const sourceSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const releaseRecorderLockRef = useRef<(() => void) | null>(null);
   // Assigned once handleRecordingStopped exists (below); reached through a ref
   // by flows that are defined earlier or outlive a render.
@@ -557,6 +560,10 @@ export default function useRecordingManager(
         participantSessionId: participantSessionIdRef.current,
         trackType: route.trackType,
         sequenceNumber: route.baseSequence + chunk.sequenceNumber,
+        previewPartStart:
+          chunk.previewPartStart === undefined
+            ? undefined
+            : route.baseSequence + chunk.previewPartStart,
         startMs: route.baseStartMs + chunk.startMs,
         durationMs: chunk.durationMs,
         mimeType: chunk.mimeType,
@@ -811,7 +818,10 @@ export default function useRecordingManager(
       );
     },
     onScreenError: (shareId, err) => {
-      console.error(`[RecordingManager] screen share ${shareId} recorder failed:`, err);
+      console.error(
+        `[RecordingManager] screen share ${shareId} recorder failed:`,
+        err,
+      );
     },
   });
   const localRef = useRef(localRecording);
@@ -1033,7 +1043,9 @@ export default function useRecordingManager(
           const deadline = Date.now() + VIDEO_ATTACH_GRACE_MS;
           while (
             Date.now() < deadline &&
-            !liveTracks(readLiveStream()).some((track) => track.kind === "video")
+            !liveTracks(readLiveStream()).some(
+              (track) => track.kind === "video",
+            )
           ) {
             await delay(250);
           }
@@ -1089,6 +1101,7 @@ export default function useRecordingManager(
             videoResolution: data.videoResolution,
             targetFps: data.targetFps,
             clock: recordingNow,
+            studioPreviewEnabled: data.studioPreviewEnabled,
             paused: startPaused,
           });
         }
@@ -1106,11 +1119,15 @@ export default function useRecordingManager(
           (track) => track.kind === "audio",
         );
         if (audioOnly && !hasMic) {
-          setError("Recording is active. Turn on your microphone to be captured.");
+          setError(
+            "Recording is active. Turn on your microphone to be captured.",
+          );
         }
       } catch (err) {
         console.error("[RecordingManager] start failed:", err);
-        setError(err instanceof Error ? err.message : "Failed to start recording");
+        setError(
+          err instanceof Error ? err.message : "Failed to start recording",
+        );
       } finally {
         beginningRef.current = false;
       }
@@ -1316,7 +1333,11 @@ export default function useRecordingManager(
               ? screen.chunkCount
               : route.localCount;
           completions.push(
-            completeRoute(route, count, screenMaxSizesRef.current.get(route.key)),
+            completeRoute(
+              route,
+              count,
+              screenMaxSizesRef.current.get(route.key),
+            ),
           );
         }
         screenKeyRef.current = null;
@@ -1513,9 +1534,8 @@ export default function useRecordingManager(
 
       screenAttachInFlightRef.current = true;
       try {
-        const attached = await localRef.current.attachScreenRecording(
-          screenStream,
-        );
+        const attached =
+          await localRef.current.attachScreenRecording(screenStream);
         if (!attached) return;
         const { shareId, metadata } = attached;
         const key: TrackKey = `screen:${shareId}`;
@@ -1596,21 +1616,24 @@ export default function useRecordingManager(
     setIsPaused(true);
   }, []);
 
-  const resumeLocally = useCallback((lateMs: number) => {
-    if (!capturingSessionRef.current || !pausedLocallyRef.current) return;
-    pausedLocallyRef.current = false;
-    const rotate =
-      rotateOnResumeRef.current || lateMs > PAUSE_SYNC_TOLERANCE_MS;
-    rotateOnResumeRef.current = false;
-    localRef.current.setPaused(false, { rotate });
-    pcmRef.current.setPaused(false);
-    setIsPaused(false);
-    // A share that started while paused was held back until now.
-    const screen = screenStreamRef.current;
-    if (screen && !screenKeyRef.current && liveTracks(screen).length > 0) {
-      void attachScreenStream(screen);
-    }
-  }, [attachScreenStream]);
+  const resumeLocally = useCallback(
+    (lateMs: number) => {
+      if (!capturingSessionRef.current || !pausedLocallyRef.current) return;
+      pausedLocallyRef.current = false;
+      const rotate =
+        rotateOnResumeRef.current || lateMs > PAUSE_SYNC_TOLERANCE_MS;
+      rotateOnResumeRef.current = false;
+      localRef.current.setPaused(false, { rotate });
+      pcmRef.current.setPaused(false);
+      setIsPaused(false);
+      // A share that started while paused was held back until now.
+      const screen = screenStreamRef.current;
+      if (screen && !screenKeyRef.current && liveTracks(screen).length > 0) {
+        void attachScreenStream(screen);
+      }
+    },
+    [attachScreenStream],
+  );
 
   /** Follow the take's pause state: flip at the instants it names. */
   applyPauseStateRef.current = (state: RecordingPauseData) => {

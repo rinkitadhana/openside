@@ -27,6 +27,7 @@ const comparisonRows: { label: string; values: (ReactNode | boolean)[] }[] = [
   { label: "Retention", values: ["48 hours", "30 days", "Unlimited"] },
   { label: "No watermark", values: [false, true, true] },
   { label: "Separate participant tracks", values: [true, true, true] },
+  { label: "Early Studio track previews", values: [false, true, "With Pro"] },
   { label: "Screen recorder", values: [true, true, true] },
   { label: "Cloud backup", values: [false, true, true] },
   {
@@ -52,7 +53,7 @@ const pricingFaqs = [
   {
     question: "What does Pro include?",
     answer:
-      "Pro is $8.99 a month and runs on our managed infrastructure. You get up to 4K video, 48kHz audio, 20 hours of recording per month, up to 5 participants, 30-day retention, cloud backup, video uploads with share links and comments, and no watermark.",
+      "Pro is $8.99 a month and runs on our managed infrastructure. You get up to 4K video, 48kHz audio, 20 hours of recording per month, up to 5 participants, 30-day retention, cloud backup, video uploads with share links and comments, early Studio track previews, and no watermark.",
   },
   {
     question: "How does the Self-host plan work?",

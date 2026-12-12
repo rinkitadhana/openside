@@ -49,6 +49,7 @@ export interface RecordingChunk {
 /** A chunk plus the container it's in (a later part may use another codec). */
 export interface LocalChunk extends RecordingChunk {
   mimeType: string;
+  previewPartStart?: number;
 }
 
 // Recording metadata
@@ -84,6 +85,7 @@ interface UseLocalRecordingOptions {
 }
 
 interface LocalRecordingStartOptions {
+  studioPreviewEnabled?: boolean;
   /** Maximum camera resolution for this recording session, as its short side
    *  (720, 1080, or 2160). */
   videoResolution?: number;
@@ -225,7 +227,13 @@ function trackIdsOf(tracks: MediaStreamTrack[]): string {
     .join(",");
 }
 
+const STUDIO_PREVIEW_PART_MS = 60_000;
+
 interface RecorderPart {
+  previewPartStart?: number;
+  startedAt: number;
+  deferredChunks: { blob: Blob; time: number }[] | null;
+  closed: boolean;
   recorder: MediaRecorder | null;
   stream: MediaStream;
   trackIds: string;
@@ -324,21 +332,40 @@ export default function useLocalRecording(
     return next;
   }, []);
 
-  const emitCombined = useCallback((part: RecorderPart, blob: Blob) => {
-    const now = clockRef.current();
-    const chunk: LocalChunk = {
-      blob,
-      sequenceNumber: combinedSequenceRef.current,
-      startMs: Math.max(0, part.chunkStart - timeOriginRef.current),
-      durationMs: now - part.chunkStart,
-      timestamp: now,
-      mimeType: part.mimeType,
-    };
-    combinedSequenceRef.current++;
-    setCombinedChunkIndex(combinedSequenceRef.current);
-    part.chunkStart = now;
-    optionsRef.current.onCombinedChunkReady?.(chunk);
-  }, []);
+  const emitCombined = useCallback(
+    (part: RecorderPart, blob: Blob, now = clockRef.current()) => {
+      if (part.deferredChunks) {
+        part.deferredChunks.push({ blob, time: now });
+        return;
+      }
+      if (startOptionsRef.current.studioPreviewEnabled) {
+        part.previewPartStart ??= combinedSequenceRef.current;
+      }
+      const chunk: LocalChunk = {
+        blob,
+        sequenceNumber: combinedSequenceRef.current,
+        previewPartStart: part.previewPartStart,
+        startMs: Math.max(0, part.chunkStart - timeOriginRef.current),
+        durationMs: now - part.chunkStart,
+        timestamp: now,
+        mimeType: part.mimeType,
+      };
+      combinedSequenceRef.current++;
+      setCombinedChunkIndex(combinedSequenceRef.current);
+      part.chunkStart = now;
+      optionsRef.current.onCombinedChunkReady?.(chunk);
+    },
+    [],
+  );
+
+  const publishDeferredChunks = useCallback(
+    (part: RecorderPart) => {
+      const chunks = part.deferredChunks;
+      part.deferredChunks = null;
+      for (const { blob, time } of chunks ?? []) emitCombined(part, blob, time);
+    },
+    [emitCombined],
+  );
 
   // Forward refs so part handlers can reach the rotation logic defined below.
   const rotateAfterFailureRef = useRef<(part: RecorderPart) => void>(
@@ -351,10 +378,14 @@ export default function useLocalRecording(
   /** Start a recorder part on `stream`. Returns the part even while the codec
    *  ladder is still settling; a part that can't start at all is marked dead. */
   const startPart = useCallback(
-    async (stream: MediaStream): Promise<RecorderPart> => {
+    async (
+      stream: MediaStream,
+      deferChunks: boolean,
+      reuseSettings: boolean,
+    ): Promise<RecorderPart> => {
       const videoTrack = stream.getVideoTracks()[0];
       const { videoResolution, targetFps } = startOptionsRef.current;
-      if (videoTrack && (videoResolution || targetFps)) {
+      if (videoTrack && !reuseSettings && (videoResolution || targetFps)) {
         await capCamera(videoTrack, videoResolution, targetFps);
       }
       const videoSettings = getVideoSettings(stream);
@@ -376,6 +407,9 @@ export default function useLocalRecording(
 
       const tracks = stream.getTracks();
       const part: RecorderPart = {
+        startedAt: clockRef.current(),
+        deferredChunks: deferChunks ? [] : null,
+        closed: false,
         recorder: null,
         stream,
         trackIds: trackIdsOf(tracks),
@@ -421,7 +455,10 @@ export default function useLocalRecording(
         stream,
         candidates,
         recorderOptions: hasVideo
-          ? { videoBitsPerSecond: videoBitrate, audioBitsPerSecond: AUDIO_BITRATE }
+          ? {
+              videoBitsPerSecond: videoBitrate,
+              audioBitsPerSecond: AUDIO_BITRATE,
+            }
           : { audioBitsPerSecond: AUDIO_BITRATE },
         timesliceMs: chunkIntervalMs,
         handlers: {
@@ -439,7 +476,9 @@ export default function useLocalRecording(
           onFirstData: () => {
             fatalRetriesRef.current = 0;
           },
-          onData: (blob) => emitCombined(part, blob),
+          onData: (blob) => {
+            if (!part.closed) emitCombined(part, blob);
+          },
           onMidSessionFailure: (error) => {
             if (part.stopped) return;
             console.warn("[Recording] encoder failed mid-recording:", error);
@@ -463,10 +502,11 @@ export default function useLocalRecording(
     part.stopped = true;
     part.removeTrackListeners();
     await stopRecorder(part.recorder);
+    part.closed = true;
   }, []);
 
   const replacePart = useCallback(
-    async (stream: MediaStream | null) => {
+    async (stream: MediaStream | null, rotate = false) => {
       // Paused: the change is picked up on resume (a new part would record).
       if (!activeRef.current || pausedRef.current) return;
       const live = (stream?.getTracks() ?? []).filter(
@@ -475,7 +515,7 @@ export default function useLocalRecording(
       const ids = trackIdsOf(live);
       const current = partRef.current;
       if (current && current.trackIds === ids) {
-        if (!current.dead) return;
+        if (!current.dead && !rotate) return;
         // Same tracks that already exhausted their retries: wait for a change.
         if (fatalRetriesRef.current >= MAX_FATAL_RETRIES) return;
       } else {
@@ -486,9 +526,29 @@ export default function useLocalRecording(
 
       // New part first, then stop the old one: the overlap is trimmed at
       // finalize, a gap would be lost audio.
-      const next = live.length > 0 ? await startPart(new MediaStream(live)) : null;
+      const next =
+        live.length > 0
+          ? await startPart(
+              new MediaStream(live),
+              Boolean(current) &&
+                startOptionsRef.current.studioPreviewEnabled === true,
+              rotate,
+            )
+          : null;
+      if (rotate && next?.dead && current && !current.dead) {
+        await stopPart(next);
+        current.startedAt = clockRef.current();
+        return;
+      }
       if (!activeRef.current) {
-        if (next) await stopPart(next);
+        if (next?.deferredChunks) {
+          partRef.current = null;
+          if (current) await stopPart(current);
+          await stopPart(next);
+          publishDeferredChunks(next);
+        } else if (next) {
+          await stopPart(next);
+        }
         return;
       }
       // Paused while the new part was starting.
@@ -497,13 +557,14 @@ export default function useLocalRecording(
       }
       partRef.current = next;
       if (current) await stopPart(current);
+      if (next) publishDeferredChunks(next);
       // No codec could even construct (onFatal fired before this part was
       // current, so it couldn't schedule its own retry).
       if (next?.dead && partRef.current === next) {
         retryAfterFatalRef.current(next, new Error("No recorder could start"));
       }
     },
-    [startPart, stopPart],
+    [publishDeferredChunks, startPart, stopPart],
   );
 
   rotateAfterFailureRef.current = (part: RecorderPart) => {
@@ -518,7 +579,10 @@ export default function useLocalRecording(
   retryAfterFatalRef.current = (part: RecorderPart, error: Error) => {
     if (partRef.current !== part) return;
     if (fatalRetriesRef.current >= MAX_FATAL_RETRIES) {
-      console.error("[Recording] no recorder could start for these tracks:", error);
+      console.error(
+        "[Recording] no recorder could start for these tracks:",
+        error,
+      );
       optionsRef.current.onCombinedUnavailable?.(error);
       return;
     }
@@ -533,6 +597,24 @@ export default function useLocalRecording(
       });
     }, FATAL_RETRY_DELAY_MS);
   };
+
+  useEffect(() => {
+    if (!isRecording || !startOptionsRef.current.studioPreviewEnabled) return;
+    const timer = setInterval(() => {
+      void runOp(async () => {
+        const part = partRef.current;
+        if (
+          !part ||
+          part.dead ||
+          pausedRef.current ||
+          clockRef.current() - part.startedAt < STUDIO_PREVIEW_PART_MS
+        )
+          return;
+        await replacePart(part.stream, true);
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isRecording, replacePart, runOp]);
 
   const startRecording = useCallback(
     (timeOrigin: number, startOptions: LocalRecordingStartOptions = {}) => {
