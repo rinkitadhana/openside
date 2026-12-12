@@ -29,6 +29,7 @@ export interface RecordingStartedPayload {
 	echoCancellation: boolean;
 	recordingMode: "VIDEO_AND_AUDIO" | "AUDIO_ONLY";
 	studioPreviewEnabled: boolean;
+	studioDraftTranscript: boolean;
 	/** Pause state at the time of sending - see RecordingPausePayload. */
 	pausedMs: number;
 	pausedAt: number | null;
@@ -82,6 +83,7 @@ export function buildRecordingStartedPayload(session: {
 	echoCancellation: boolean;
 	recordingMode: string;
 	studioPreviewEnabled?: boolean;
+	studioDraftTranscript?: boolean;
 	pausedMs?: number;
 	pausedAt?: Date | null;
 }): RecordingStartedPayload {
@@ -99,6 +101,7 @@ export function buildRecordingStartedPayload(session: {
 		recordingMode:
 			session.recordingMode === "AUDIO_ONLY" ? "AUDIO_ONLY" : "VIDEO_AND_AUDIO",
 		studioPreviewEnabled: session.studioPreviewEnabled === true,
+		studioDraftTranscript: session.studioDraftTranscript === true,
 		pausedMs: session.pausedMs ?? 0,
 		pausedAt: session.pausedAt?.getTime() ?? null,
 	};

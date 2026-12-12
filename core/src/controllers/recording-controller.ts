@@ -132,6 +132,40 @@ export async function unshareSpaceSessionController(
 	}
 }
 
+import { hasActiveSubscription } from "../services/entitlements-service.ts";
+import { getStudioDraftTranscript } from "../services/studio-transcription-service.ts";
+
+export async function getStudioDraftTranscriptController(
+	req: AuthenticatedRequest,
+	res: Response,
+): Promise<void> {
+	if (!req.user) {
+		res.status(401).json({ success: false });
+		return;
+	}
+	try {
+		const user = await findOrCreateUser(req.user);
+		if (!(await hasActiveSubscription(user.id))) {
+			res.status(403).json({ success: false });
+			return;
+		}
+		const draft = await getStudioDraftTranscript(
+			String(req.params.sessionId),
+			user.id,
+		);
+		if (!draft) {
+			res.status(404).json({ success: false });
+			return;
+		}
+		res
+			.set("Cache-Control", "private, no-store")
+			.json({ success: true, data: draft });
+	} catch (error) {
+		console.error("[StudioTranscript] Could not load draft:", error);
+		res.status(500).json({ success: false });
+	}
+}
+
 // RecordingSession Controllers
 
 export async function startSessionController(
@@ -202,7 +236,25 @@ export async function startSessionController(
 			return;
 		}
 
+		const studioDraftTranscript = req.body.studioDraftTranscript === true;
+		if (studioDraftTranscript) {
+			const user = await findOrCreateUser(req.user);
+			if (
+				participant.role !== "HOST" ||
+				participant.userId !== user.id ||
+				!(await hasActiveSubscription(user.id))
+			) {
+				res.status(403).json({
+					success: false,
+					data: null,
+					message: "The Pro host can enable draft transcription.",
+				});
+				return;
+			}
+		}
+
 		const session = await startRecordingSession({
+			studioDraftTranscript,
 			spaceId,
 			spaceRecordingSessionId,
 			// Only forward an explicit per-session choice; leaving it undefined lets
@@ -224,6 +276,15 @@ export async function startSessionController(
 				res
 					.status(404)
 					.json({ success: false, data: null, message: "Space not found!" });
+				return;
+			}
+			if (error.message === "STUDIO_TRANSCRIPT_UNAVAILABLE") {
+				res.status(409).json({
+					success: false,
+					data: null,
+					message:
+						"Draft transcription is unavailable. Check the Groq key or turn off draft transcription and retry.",
+				});
 				return;
 			}
 			if (error.message === "SPACE_NOT_LIVE") {

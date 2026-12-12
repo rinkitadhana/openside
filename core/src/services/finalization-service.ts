@@ -1467,7 +1467,7 @@ async function linkPcmWavToVideoOutput(args: {
 
 /** Convert a raw s24le chunk to another rate/channel layout (rare: a later tab
  *  got a different AudioContext rate). */
-async function convertPcm(
+export async function convertPcm(
 	buffer: Buffer,
 	from: PcmFormat,
 	to: PcmFormat,

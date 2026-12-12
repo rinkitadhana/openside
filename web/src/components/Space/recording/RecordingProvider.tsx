@@ -79,6 +79,10 @@ interface RecordingContextValue {
   /** Per-session cloud backup opt-in (always defaults to OFF). */
   cloudBackup: boolean;
   setCloudBackup: (enabled: boolean) => void;
+  draftTranscriptAllowed: boolean;
+  draftTranscriptRequested: boolean;
+  setDraftTranscriptRequested: (enabled: boolean) => void;
+  draftTranscriptActive: boolean;
   openRecording: () => void;
   stopRecording: () => Promise<void>;
   /** Hosts/co-hosts: pause or resume the take for everyone. */
@@ -198,6 +202,8 @@ const RecordingProvider = ({
   const { data: me } = useGetMe();
   const cloudBackupAllowed = entitlements?.cloudBackupAllowed === true;
   const [cloudBackup, setCloudBackup] = useState(false);
+  const draftTranscriptAllowed = isHost && entitlements?.editor === true;
+  const [draftTranscriptRequested, setDraftTranscriptRequested] = useState(false);
   // Seed from the saved default once, before any recording starts and only
   // while the toggle hasn't been touched for this mount.
   const seededBackupRef = useRef(false);
@@ -222,6 +228,7 @@ const RecordingProvider = ({
     participantSessionId,
     isHost: canControl,
     cloudBackup: cloudBackupAllowed && cloudBackup,
+    studioDraftTranscript: draftTranscriptAllowed && draftTranscriptRequested,
     getLiveStream,
     cameraEnabled: isCameraEnabled,
     micEnabled: isMicrophoneEnabled,
@@ -419,6 +426,7 @@ const RecordingProvider = ({
     const stream = buildLocalStream() ?? new MediaStream();
     setStream(stream);
     void startRecording(stream, buildLocalScreenStream());
+    setDraftTranscriptRequested(false);
   }, [
     canControl,
     spaceId,
@@ -536,6 +544,10 @@ const RecordingProvider = ({
       cloudBackupAllowed,
       cloudBackup,
       setCloudBackup,
+      draftTranscriptAllowed,
+      draftTranscriptRequested,
+      setDraftTranscriptRequested,
+      draftTranscriptActive: manager.draftTranscriptActive,
       openRecording: () => {
         if (!spaceId || !manager.sessionId) return;
         const params = new URLSearchParams({
@@ -562,6 +574,9 @@ const RecordingProvider = ({
       participantUploads,
       canControl,
       backendSession?.status,
+
+      draftTranscriptAllowed,
+      draftTranscriptRequested,
       spaceId,
       cloudBackupAllowed,
       cloudBackup,

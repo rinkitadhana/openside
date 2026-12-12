@@ -176,6 +176,7 @@ export function initSocket(httpServer: HTTPServer) {
 									echoCancellation: true,
 									recordingMode: true,
 									studioPreviewEnabled: true,
+									studioDraftTranscript: true,
 									pausedMs: true,
 									pausedAt: true,
 								},

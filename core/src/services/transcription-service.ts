@@ -104,7 +104,7 @@ export type KeyResolution =
 	| { ok: true; key: string }
 	| { ok: false; reason: "SELFHOST_KEY_MISSING" | "NOT_CONFIGURED" };
 
-async function resolveTranscriptionKey(
+export async function resolveTranscriptionKey(
 	sessionId: string,
 ): Promise<KeyResolution> {
 	const session = await prisma.recordingSession.findUnique({
