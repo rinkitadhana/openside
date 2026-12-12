@@ -1,0 +1,67 @@
+name: Releases
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    if: github.event_name != 'release' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: openside-release-draft
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Find the previous release or load the initial highlights
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [[ -z "$latest" ]]; then
+            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+            echo "from=f9d35747132027c95f904351f17c6913bdfa9f1f" >> "$GITHUB_OUTPUT"
+            echo "header<<EOF" >> "$GITHUB_OUTPUT"
+            sed '1,/^## Unreleased$/d' CHANGELOG.md >> "$GITHUB_OUTPUT"
+            echo "EOF" >> "$GITHUB_OUTPUT"
+          else
+            echo "footer=[All changes since $latest]($GITHUB_SERVER_URL/$GH_REPO/compare/$latest...$GITHUB_SHA)" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+        with:
+          commitish: ${{ github.sha }}
+          version: ${{ steps.notes.outputs.version }}
+          from: ${{ steps.notes.outputs.from }}
+          header: ${{ steps.notes.outputs.header }}
+          footer: ${{ steps.notes.outputs.footer }}
+          publish: false
+
+  changelog:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+      - name: Record the approved notes and update the README badge
+        run: |
+          python3 .github/scripts/record_release.py
+          git add CHANGELOG.md README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "docs: record published release ${GITHUB_REF_NAME}"
+          git push origin HEAD:main
