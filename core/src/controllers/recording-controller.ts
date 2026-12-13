@@ -304,6 +304,15 @@ export async function startSessionController(
 				});
 				return;
 			}
+			if (error.message === "SELFHOST_LICENSE_REQUIRED") {
+				res.status(402).json({
+					success: false,
+					data: { code: error.message },
+					message:
+						"Start a new space on Openside or restore Pro or Self-host access to record in this space.",
+				});
+				return;
+			}
 			if (error.message === "USAGE_EXHAUSTED") {
 				res.status(402).json({
 					success: false,

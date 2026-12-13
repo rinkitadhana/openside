@@ -7,6 +7,7 @@ import {
   PricingCTA,
   StartRecordingCTA,
 } from "@/components/landing/LandingAuthCTA";
+import { selfHostNotice, selfHostSubtitle } from "@/lib/paidFeatures";
 import { useOpenAuth } from "@/components/landing/MarketingLayout";
 import { featureDemos } from "@/components/landing/FeatureDemos";
 import HowItWorksDiagram from "@/components/landing/HowItWorksDiagram";
@@ -274,7 +275,7 @@ export const PrivacySection = () => (
       />
       <PointsCard
         title="Self-hosting and keys"
-        subtitle="Run Openside on your own infrastructure, with your own keys."
+        subtitle="We run the app. You choose where calls run and recordings are stored."
         points={selfHostPoints}
       />
     </div>
@@ -674,6 +675,9 @@ export const PricingCards = () => {
           </div>
 
           <p className="mt-3 text-sm leading-6 text-foreground/65">
+            {plan.name === "Self-host" && (
+              <strong className="mb-1 block font-medium text-foreground">{selfHostSubtitle}</strong>
+            )}
             {plan.description}
           </p>
 
@@ -692,6 +696,9 @@ export const PricingCards = () => {
             ))}
           </ul>
 
+          {plan.name === "Self-host" && (
+            <p className="mb-3 text-xs leading-5 text-foreground/70">{selfHostNotice}</p>
+          )}
           <PricingCTA
             label={plan.cta}
             product={
@@ -719,7 +726,7 @@ export const PricingSection = () => (
     <SectionHeading
       eyebrow="Pricing"
       title="Simple pricing that scales with you."
-      description="Pay once to self-host, or let us handle the infrastructure. No hidden fees, cancel anytime."
+      description="Both paid plans include all editing and recording tools. Pro includes managed recording and the option to use your own keys."
     />
     <PricingCards />
   </Section>

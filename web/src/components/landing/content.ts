@@ -1,4 +1,4 @@
-import { paidFeatures } from "@/lib/paidFeatures";
+import { paidFeatures, selfHostBenefits, selfHostDescription, selfHostFaqs } from "@/lib/paidFeatures";
 // Copy and data shared by the marketing pages.
 
 import {
@@ -124,8 +124,9 @@ export const faqs = [
   {
     question: "How much does Openside cost?",
     answer:
-      "There are three plans. Demo lets you try it with limits. Pro is $8.99 a month and runs on our infrastructure. Self-host is a one-time $14.99 that unlocks unlimited recording on your own LiveKit and Cloudflare R2 keys. Pro and Self-host both include editing, video uploads, guest recording requests and livestreaming.",
+      "Demo is free. Pro costs $8.99 a month and includes managed recording and Self-host. You can also buy Self-host alone for $14.99 once and use all paid tools on openside.pro with your own keys.",
   },
+  ...selfHostFaqs,
   {
     question: "How does Openside work?",
     answer:
@@ -183,9 +184,9 @@ export const recordingPoints = [
 export const selfHostPoints = [
   {
     icon: Server,
-    title: "Run it on your own infra",
+    title: "Connect your own services",
     description:
-      "Connect your own LiveKit and R2 to keep recordings on your infrastructure.",
+      "Use your LiveKit project and R2 bucket on openside.pro with Pro or the one-time Self-host plan.",
   },
   {
     icon: KeyRound,
@@ -239,6 +240,7 @@ export const pricingPlans = [
       "20 hours of recording per month",
       "Up to 5 participants",
       "30-day recording retention",
+      "Self-host included at no extra cost",
       "No watermark",
       "Separate participant tracks",
       "Cloud backup",
@@ -256,10 +258,11 @@ export const pricingPlans = [
     discount: "62% off",
     priceSuffix: "",
     description:
-      "Pay once for all paid tools and unlimited recording on your own LiveKit and R2.",
+      selfHostDescription,
     features: [
       "Up to 4K recording",
       "48kHz audio",
+      ...selfHostBenefits,
       "Unlimited recording",
       "Unlimited participants",
       "Unlimited retention",
@@ -269,7 +272,7 @@ export const pricingPlans = [
       "Screen recorder",
       ...paidFeatures,
     ],
-    cta: "Buy self-host",
+    cta: "Buy Self-host",
     featured: false,
   },
 ];

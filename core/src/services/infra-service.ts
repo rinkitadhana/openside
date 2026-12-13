@@ -23,6 +23,7 @@ import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { prisma } from "../db/index.ts";
 import { decryptSecret, encryptSecret } from "../lib/crypto.ts";
 import { R2_BUCKET, getR2Client } from "../lib/r2-client.ts";
+import { hasSelfHostAccess } from "./entitlements-service.ts";
 
 export interface LiveKitInfra {
 	url: string;
@@ -159,7 +160,10 @@ async function getSelfHostCredentials(
 	userId: string,
 ): Promise<SelfHostCredentials | null> {
 	const stored = await getStoredSelfHost(userId);
-	return stored?.enabled ? stored.credentials : null;
+	// Keys may be cached beyond a subscription expiry. Check access separately.
+	return stored?.enabled && (await hasSelfHostAccess(userId))
+		? stored.credentials
+		: null;
 }
 
 /** Whether new spaces/recordings for this user should go on their own infra. */

@@ -60,8 +60,7 @@ const LandingPage = () => {
           </h1>
 
           <p className="hero-rise -mt-1 max-w-xl text-sm font-normal text-white/80 [--i:2] sm:text-base">
-            Studio-quality recording, open-source at its core. Self-host it on
-            your own keys or let us handle the infra.
+            Studio-quality recording, open-source at its core. Use managed recording or connect your own LiveKit and R2 accounts.
           </p>
 
           <HeroCTAs animated />

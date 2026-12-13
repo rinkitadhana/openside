@@ -8,23 +8,22 @@
  *  - DEMO      free. 15 min lifetime recording credit, watermark, no cloud
  *              backup, no video upload, 720p / 24fps / 44.1kHz,
  *              2 participants, files auto-delete after 48h.
- *  - SELF_HOST one-time license (Polar). User's own LiveKit + R2 keys
- *              (Settings). No limits, no watermark, never metered. Derived:
- *              licensed user with an enabled, validated SelfHostConfig (the
- *              switch can only be turned on while licensed; a refund turns
- *              it off). The license also unlocks all paid tools.
+ *  - SELF_HOST enabled, validated LiveKit + R2 keys with either a one-time
+ *              license or active Pro. No watermark, never metered.
  *  - PRO       Managed subscription. 20 hrs/month hard cap, 4K, 48kHz,
  *              multitrack, no watermark, cloud backup opt-in per session,
  *              30-day retention.
  */
 
-import { prisma } from "../db/index.ts";
+import { type Prisma, prisma } from "../db/index.ts";
 import { DEMO_FPS } from "../lib/recording-constants.ts";
 
 export type EffectivePlan = "demo" | "pro" | "selfhost";
 
 export interface Entitlements {
 	plan: EffectivePlan;
+	/** May start new recordings on the owner's LiveKit and R2 keys. */
+	selfHostAllowed: boolean;
 	/** Whether recording seconds count against a capped usage period. */
 	metered: boolean;
 	/** Cap in seconds for the current period (null = unlimited). */
@@ -92,11 +91,42 @@ const USER_SELECT = {
 	selfHostConfig: { select: { enabled: true, lastValidatedAt: true } },
 } as const;
 
-function isProActive(user: UserForEntitlements): boolean {
+type BillingStatus = Pick<
+	UserForEntitlements,
+	"plan" | "currentPeriodEnd" | "selfHostLicensedAt"
+>;
+
+function isProActive(user: BillingStatus): boolean {
 	if (user.plan !== "PRO") return false;
 	// Canceled subscriptions keep PRO until the paid period lapses. No period end
 	// on record (legacy/manual PRO) means no expiry to enforce.
 	return !user.currentPeriodEnd || user.currentPeriodEnd.getTime() > Date.now();
+}
+
+export function activeProFilter(): Prisma.UserWhereInput {
+	return {
+		plan: "PRO",
+		OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: new Date() } }],
+	};
+}
+
+export function activeSelfHostFilter(): Prisma.UserWhereInput {
+	return {
+		selfHostConfig: { is: { enabled: true, lastValidatedAt: { not: null } } },
+		OR: [{ selfHostLicensedAt: { not: null } }, activeProFilter()],
+	};
+}
+
+export function canUseSelfHost(user: BillingStatus): boolean {
+	return !!user.selfHostLicensedAt || isProActive(user);
+}
+
+export async function hasSelfHostAccess(userId: string): Promise<boolean> {
+	const user = await prisma.user.findUnique({
+		where: { id: userId },
+		select: { plan: true, currentPeriodEnd: true, selfHostLicensedAt: true },
+	});
+	return !!user && canUseSelfHost(user);
 }
 
 /**
@@ -108,18 +138,19 @@ export function buildEntitlements(
 	user: UserForEntitlements,
 	selfHosted?: boolean | null,
 ): Entitlements {
-	const selfHost =
-		selfHosted ??
-		(!!user.selfHostConfig?.enabled && !!user.selfHostConfig.lastValidatedAt);
-
 	// Paid tools follow the purchase, even when viewing an older recording
 	// or switching infrastructure. Managed recording limits still follow Pro.
-	const pro = isProActive(user);
-	const paid = pro || !!user.selfHostLicensedAt;
+	const paid = canUseSelfHost(user);
+	const selfHost =
+		selfHosted ??
+		(paid &&
+			!!user.selfHostConfig?.enabled &&
+			!!user.selfHostConfig.lastValidatedAt);
 
 	if (selfHost) {
 		return {
 			plan: "selfhost",
+			selfHostAllowed: paid,
 			metered: false,
 			recordingSecondsLimit: null,
 			resetsAt: null,
@@ -139,9 +170,10 @@ export function buildEntitlements(
 		};
 	}
 
-	if (pro) {
+	if (isProActive(user)) {
 		return {
 			plan: "pro",
+			selfHostAllowed: true,
 			metered: true,
 			recordingSecondsLimit: PRO_RECORDING_SECONDS,
 			resetsAt: user.currentPeriodEnd,
@@ -163,6 +195,7 @@ export function buildEntitlements(
 
 	return {
 		plan: "demo",
+		selfHostAllowed: paid,
 		metered: true,
 		recordingSecondsLimit: DEMO_RECORDING_SECONDS,
 		resetsAt: null,

@@ -29,7 +29,7 @@ export const SEO_PAGES: Record<string, SeoMeta> = {
     name: "Pricing",
     title: "Pricing: Free demo, Pro at $8.99/mo, or self-host for $14.99 | Openside",
     description:
-      "Pro ($8.99/month) and Self-host ($14.99 once) include all paid tools. Choose managed recording or record without limits on your own infrastructure.",
+      "On openside.pro, pay $14.99 once for Self-host with your LiveKit and R2 keys, or get Self-host and managed recording with Pro for $8.99/month.",
   },
   "/sponsor": {
     name: "Sponsor",
@@ -106,7 +106,7 @@ const SOFTWARE_APPLICATION = {
         billingDuration: "P1M",
       },
     },
-    { "@type": "Offer", name: "Self-host", price: "0", priceCurrency: "USD" },
+    { "@type": "Offer", name: "Self-host", price: "14.99", priceCurrency: "USD" },
   ],
 };
 

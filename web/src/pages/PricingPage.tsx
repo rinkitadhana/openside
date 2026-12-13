@@ -1,3 +1,4 @@
+import { selfHostFaqs } from "@/lib/paidFeatures";
 import type { ReactNode } from "react";
 import { Check, Minus } from "lucide-react";
 
@@ -25,6 +26,7 @@ const comparisonRows: { label: string; values: (ReactNode | boolean)[] }[] = [
   },
   { label: "Participants", values: ["Up to 2", "Up to 5", "Unlimited"] },
   { label: "Retention", values: ["48 hours", "30 days", "Unlimited"] },
+  { label: "Use your own LiveKit and R2 keys", values: [false, "Optional", "Required"] },
   { label: "No watermark", values: [false, true, true] },
   { label: "Separate participant tracks", values: [true, true, true] },
   { label: "Draft transcripts during recording", values: [false, true, true] },
@@ -58,13 +60,9 @@ const pricingFaqs = [
   {
     question: "What does Pro include?",
     answer:
-      "Pro is $8.99 a month and runs on our managed infrastructure. You get up to 4K video, 48kHz audio, 20 hours of recording per month, up to 5 participants, 30-day retention, cloud backup, video uploads with share links and comments, early Studio track previews, and no watermark.",
+      "Pro costs $8.99 a month and includes Self-host. With managed recording, you get up to 4K video, 48kHz audio, 20 hours of recording per month, up to 5 participants, 30-day retention, cloud backup, video uploads with share links and comments, early Studio track previews, and no watermark.",
   },
-  {
-    question: "How does the Self-host plan work?",
-    answer:
-      "It's a one-time $14.99 payment, not a subscription. Once you own it, bring your own LiveKit and Cloudflare R2 keys and calls and recordings run on your infrastructure. Pro and Self-host both include editing, video uploads, guest recording requests and livestreaming. You pay those providers directly, and recording time, participants, and retention are unlimited.",
-  },
+  ...selfHostFaqs,
   {
     question: "Can I cancel anytime?",
     answer:
@@ -104,15 +102,19 @@ const PricingPage = () => (
     hero={
       <PageHero
         eyebrow="Pricing"
-        title="Start free, go Pro, or self-host for a one-time fee"
-        description="Try Openside with no setup, let us run the infrastructure for $8.99 a month, or pay $14.99 once to bring your own keys and record without limits."
+        title="Start free or choose a plan for openside.pro"
+        description="Try the free demo, get managed recording for $8.99 a month, or pay $14.99 once to use your own LiveKit and R2 keys. We run the app on every plan."
       />
     }
   >
     <PricingSection />
     <SectionDivider />
     <Section id="compare">
-      <SectionHeading eyebrow="Compare" title="Compare plans side by side." />
+      <SectionHeading
+        eyebrow="Compare"
+        title="Compare plans side by side."
+        description="Pro limits below apply to managed recording. When you connect your own keys on Pro, the Self-host limits apply."
+      />
       <div className="mt-10 overflow-x-auto rounded-2xl border border-border">
         <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
           <thead>

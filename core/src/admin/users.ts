@@ -9,6 +9,9 @@ import {
 import {
 	DEMO_RECORDING_SECONDS,
 	PRO_RECORDING_SECONDS,
+	activeProFilter,
+	activeSelfHostFilter,
+	buildEntitlements,
 } from "../services/entitlements-service.ts";
 import { purgeRecordingSessionCascade } from "../services/recording-service.ts";
 import { deleteSpace } from "../services/space-service.ts";
@@ -24,20 +27,13 @@ import {
 
 export const usersAdminRoutes = Router();
 
-const SELF_HOST: Prisma.UserWhereInput = {
-	selfHostConfig: { is: { enabled: true, lastValidatedAt: { not: null } } },
-};
-const proActive = (): Prisma.UserWhereInput => ({
-	plan: "PRO",
-	OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: new Date() } }],
-});
-
 type UserRow = {
 	id: string;
 	name: string;
 	email: string;
 	avatar: string | null;
 	plan: "DEMO" | "PRO";
+	selfHostLicensedAt: Date | null;
 	subscriptionStatus: string | null;
 	polarSubscriptionId: string | null;
 	cancelAtPeriodEnd: boolean;
@@ -54,6 +50,7 @@ const USER_SELECT = {
 	email: true,
 	avatar: true,
 	plan: true,
+	selfHostLicensedAt: true,
 	subscriptionStatus: true,
 	polarSubscriptionId: true,
 	cancelAtPeriodEnd: true,
@@ -132,18 +129,6 @@ function onboardingFilters(query: Record<string, unknown>) {
 	return and;
 }
 
-/** Same rules as the app's entitlements, so the admin sees what the user gets. */
-function effectivePlan(u: UserRow): "demo" | "pro" | "selfhost" {
-	if (u.selfHostConfig?.enabled && u.selfHostConfig.lastValidatedAt)
-		return "selfhost";
-	if (
-		u.plan === "PRO" &&
-		(!u.currentPeriodEnd || u.currentPeriodEnd.getTime() > Date.now())
-	)
-		return "pro";
-	return "demo";
-}
-
 const limitFor = (plan: "demo" | "pro" | "selfhost") =>
 	plan === "selfhost"
 		? null
@@ -165,7 +150,7 @@ async function latestUsage(ids: string[]): Promise<Map<string, number>> {
 }
 
 function serialize(u: UserRow, usage: Map<string, number>) {
-	const plan = effectivePlan(u);
+	const plan = buildEntitlements(u).plan;
 	return {
 		id: u.id,
 		name: u.name,
@@ -210,9 +195,11 @@ usersAdminRoutes.get("/users", async (req, res) => {
 		});
 	}
 	const plan = str(req.query.plan);
-	if (plan === "selfhost") and.push(SELF_HOST);
-	else if (plan === "pro") and.push(proActive(), { NOT: SELF_HOST });
-	else if (plan === "demo") and.push({ NOT: SELF_HOST }, { NOT: proActive() });
+	if (plan === "selfhost") and.push(activeSelfHostFilter());
+	else if (plan === "pro")
+		and.push(activeProFilter(), { NOT: activeSelfHostFilter() });
+	else if (plan === "demo")
+		and.push({ NOT: activeSelfHostFilter() }, { NOT: activeProFilter() });
 	and.push(...onboardingFilters(req.query));
 	const where: Prisma.UserWhereInput = and.length ? { AND: and } : {};
 	const limit = limitOf(req);
@@ -308,6 +295,7 @@ usersAdminRoutes.patch("/users/:id", async (req, res) => {
 		select: {
 			id: true,
 			plan: true,
+			selfHostLicensedAt: true,
 			polarSubscriptionId: true,
 			currentPeriodStart: true,
 			currentPeriodEnd: true,
