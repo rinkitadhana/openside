@@ -403,7 +403,8 @@ router.put(
 				res.status(402).json({
 					success: false,
 					data: { code: "SELFHOST_LICENSE_REQUIRED" },
-					message: "Buy the self-host license to use your own servers!",
+					message:
+						"Using your own keys requires active Pro or a Self-host license.",
 				});
 				return;
 			}
@@ -471,7 +472,8 @@ router.patch(
 				res.status(402).json({
 					success: false,
 					data: { code: "SELFHOST_LICENSE_REQUIRED" },
-					message: "Buy the self-host license to use your own servers!",
+					message:
+						"Using your own keys requires active Pro or a Self-host license.",
 				});
 				return;
 			}
@@ -518,6 +520,10 @@ router.delete(
 
 // Groq key for transcribing (Whisper) recordings made on the user's own infra.
 const GROQ_ERRORS: Record<string, { status: number; message: string }> = {
+	SELFHOST_LICENSE_REQUIRED: {
+		status: 402,
+		message: "Using your own keys requires active Pro or a Self-host license.",
+	},
 	SELFHOST_NOT_CONFIGURED: {
 		status: 400,
 		message: "Save your self-host keys first!",

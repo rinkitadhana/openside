@@ -8,6 +8,7 @@
  * read-only here. Secrets (self-host keys) are never shown back - only masked.
  */
 
+import { selfHostNotice } from "@/lib/paidFeatures";
 import { isAxiosError } from "axios";
 import {
   ArrowUpRight,
@@ -43,6 +44,7 @@ import {
   useDeleteSelfHostConfig,
   useSaveSelfHostConfig,
   useSelfHostConfig,
+  hasSelfHostAccess,
   useSetGroqKey,
   useToggleSelfHost,
   useUsage,
@@ -634,7 +636,7 @@ const PlanBillingSection = ({
             <p className="mt-2 text-xs text-fg-subtle">
               {usage.resets_at
                 ? `Resets on ${new Date(usage.resets_at).toLocaleDateString()}.`
-                : "This managed credit does not reset. Pro includes 20 hours per month. Self-host includes unlimited recording on your own servers."}
+                : "This managed credit does not reset. Pro includes 20 hours per month. Self-host includes unlimited recording with your own keys."}
             </p>
           </div>
         ) : null}
@@ -645,14 +647,14 @@ const PlanBillingSection = ({
         <div>
           <h3 className="text-sm font-medium text-foreground">
             {plan === "selfhost"
-              ? "You're self-hosting on your own servers."
-              : "Want to self-host on your own servers?"}
+              ? "Your LiveKit and R2 keys are active."
+              : "Want to use your own LiveKit and R2 keys?"}
           </h3>
           <p className="mt-0.5 max-w-md text-xs leading-5 text-fg-subtle">
             {plan === "selfhost"
               ? "Calls and recordings run on your LiveKit and R2. Switch back to Openside cloud anytime."
-              : licensed
-                ? "Your license includes all paid tools. Connect your keys for unlimited recording."
+              : hasSelfHostAccess(usage)
+                ? "Self-host is included. Connect your keys for unlimited recording."
                 : "Pay $14.99 once for all paid tools and unlimited recording on your own LiveKit and R2."}
           </p>
         </div>
@@ -708,8 +710,7 @@ const GroqKeyCard = ({ saved }: { saved: string | null }) => {
             Transcription (optional)
           </h3>
           <p className="mt-0.5 max-w-md text-xs leading-5 text-fg-subtle">
-            A Groq key lets the editor transcribe (Whisper) recordings made on
-            your servers, for text editing and captions.
+            Add your Groq API key for AI transcripts and captions on recordings made with your own keys. Groq may charge for usage.
           </p>
         </div>
         <a
@@ -784,13 +785,13 @@ const GroqKeyCard = ({ saved }: { saved: string | null }) => {
 };
 
 const SelfHostSection = () => {
-  const { data: usage } = useUsage();
+  const { data: usage, isLoading: usageLoading } = useUsage();
   const { data: selfHost, isLoading: selfHostLoading } = useSelfHostConfig();
 
   const saveSelfHost = useSaveSelfHostConfig();
   const toggleSelfHost = useToggleSelfHost();
   const checkout = useCreateCheckout();
-  const licensed = usage?.self_host_licensed ?? false;
+  const canSelfHost = hasSelfHostAccess(usage);
 
   const handleBuyLicense = () =>
     checkout.mutate("selfhost", {
@@ -816,7 +817,7 @@ const SelfHostSection = () => {
     saveSelfHost.mutate(form, {
       onSuccess: () => {
         toast.success(
-          "Keys validated and saved - new recordings go to your servers.",
+          "Keys saved. New recordings will upload to your R2 bucket.",
         );
         setForm(EMPTY_SELFHOST);
         setShowForm(false);
@@ -836,23 +837,25 @@ const SelfHostSection = () => {
       <div>
         <h2 className="text-base font-semibold text-foreground">Self-host</h2>
         <p className="mt-0.5 text-sm text-fg-muted">
-          Run calls and recordings on your own LiveKit and Cloudflare R2.
-          Unlimited recording with a one-time license - your keys, your bill.
-          Pro and Self-host both include editing, video uploads, guest recording requests and livestreaming.
+          We run the app, database and processing workers on openside.pro.
+          Connect LiveKit for calls and Cloudflare R2 for storage. You pay those
+          providers directly. Self-host includes all Pro tools without a subscription.
+          {subscribed && " Your active Pro plan already includes Self-host."}
         </p>
       </div>
 
-      {selfHostLoading ? (
+      {selfHostLoading || usageLoading ? (
         <div className="h-24 animate-pulse rounded-xl bg-muted" />
-      ) : !licensed && !selfHost ? (
+      ) : !usage ? (
+        <p>Could not load your plan. Refresh to try again.</p>
+      ) : !canSelfHost ? (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/50 bg-primary p-4">
           <div>
             <h3 className="text-sm font-medium text-foreground">
               Self-host license
             </h3>
             <p className="mt-0.5 max-w-md text-xs leading-5 text-fg-subtle">
-              Pay once, then record unlimited on your own servers. No
-              subscription.
+              Pay once for unlimited recording with your own keys.
             </p>
             <div className="mt-2 flex items-baseline gap-1.5">
               <span className="text-sm text-fg-subtle line-through">
@@ -863,6 +866,9 @@ const SelfHostSection = () => {
               </span>
               <span className="text-xs text-fg-subtle">one-time</span>
             </div>
+            <p className="mt-2 max-w-md text-xs leading-5 text-fg-muted">
+              <strong>Before you purchase</strong> {selfHostNotice}
+            </p>
           </div>
           <button
             type="button"
@@ -873,14 +879,15 @@ const SelfHostSection = () => {
             {checkout.isPending ? "Opening…" : "Buy self-host license"}
           </button>
         </div>
-      ) : (
+      ) : null}
+      {usage && !selfHostLoading && (canSelfHost || selfHost) && (
         <>
           {/* Upload target switch - only meaningful once keys are saved. */}
-          {selfHost && (
+          {canSelfHost && selfHost && (
             <div className="flex items-start justify-between gap-4 rounded-xl border border-border/50 bg-primary p-4">
               <div>
                 <h3 className="text-sm font-medium text-foreground">
-                  Use my own servers
+                  Use my LiveKit and R2 keys
                 </h3>
                 <p className="mt-0.5 max-w-md text-xs leading-5 text-fg-subtle">
                   {selfHost.enabled
@@ -897,7 +904,7 @@ const SelfHostSection = () => {
                     onSuccess: () =>
                       toast.success(
                         enabled
-                          ? "New recordings will upload to your servers."
+                          ? "New recordings will upload to your R2 bucket."
                           : `New recordings will upload to ${cloudLabel}.`,
                       ),
                     onError: () =>
@@ -905,7 +912,7 @@ const SelfHostSection = () => {
                   })
                 }
                 disabled={toggleSelfHost.isPending}
-                label="Use my own servers"
+                label="Use my LiveKit and R2 keys"
               />
             </div>
           )}
@@ -917,7 +924,7 @@ const SelfHostSection = () => {
               shown again.
             </p>
 
-            {selfHost && !showForm ? (
+            {selfHost && (!canSelfHost || !showForm) ? (
               <div className="mt-4 flex flex-col gap-3">
                 <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                   <div className="flex justify-between gap-2 sm:block">
@@ -949,7 +956,7 @@ const SelfHostSection = () => {
                 {confirmRemove ? (
                   <div className="flex flex-col gap-2 rounded-lg bg-danger/10 p-3">
                     <p className="text-xs leading-5 text-danger">
-                      Recordings stored on your servers won't be playable here
+                      Recordings stored in your R2 bucket won't be playable here
                       anymore, and new recordings will go to {cloudLabel}.
                     </p>
                     <div className="flex gap-2">
@@ -983,6 +990,7 @@ const SelfHostSection = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      disabled={!canSelfHost}
                       onClick={() => setShowForm(true)}
                       className="h-8 cursor-pointer rounded-lg bg-muted px-3 text-xs font-medium text-foreground transition-opacity hover:opacity-80"
                     >
@@ -1064,9 +1072,7 @@ const SelfHostSection = () => {
                 <div className="flex flex-col gap-3 pt-1">
                   {subscribed && !selfHost && (
                     <p className="text-xs leading-5 text-fg-subtle">
-                      Saving switches new recordings to your servers. Your Pro
-                      plan stays active - turn the switch off anytime to go
-                      back.
+                      Saving switches new calls and recordings to your LiveKit and R2 accounts. You can switch back to managed recording anytime.
                     </p>
                   )}
                   <div className="flex gap-2">
@@ -1097,7 +1103,7 @@ const SelfHostSection = () => {
             )}
           </div>
 
-          {selfHost && <GroqKeyCard saved={selfHost.groqApiKey} />}
+          {canSelfHost && selfHost && <GroqKeyCard saved={selfHost.groqApiKey} />}
         </>
       )}
     </div>

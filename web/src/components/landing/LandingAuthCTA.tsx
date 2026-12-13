@@ -158,7 +158,7 @@ const AuthenticatedPricingCTA = memo(
             window.location.href = url;
           },
           onError: (error) => {
-            // Already owns the self-host license - send them to set it up.
+            // Already has Self-host access - send them to set it up.
             if (isAxiosError(error) && error.response?.status === 409) {
               navigate("/dashboard/settings?section=selfhost");
               return;

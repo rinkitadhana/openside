@@ -23,6 +23,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { prisma } from "../db/index.ts";
+import { activeProFilter } from "./entitlements-service.ts";
 import { invalidateInfraCache } from "./infra-service.ts";
 
 function getPolarApiBase(): string {
@@ -348,7 +349,7 @@ async function revokeSelfHostLicense(order: PolarOrder) {
 			data: { selfHostLicensedAt: null, selfHostOrderId: null },
 		}),
 		prisma.selfHostConfig.updateMany({
-			where: { userId: user.id },
+			where: { userId: user.id, user: { is: { NOT: activeProFilter() } } },
 			data: { enabled: false },
 		}),
 	]);

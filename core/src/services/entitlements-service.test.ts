@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { prisma } from "../db/index.ts";
 import { checkEditorAccess } from "./editor-service.ts";
-import { buildEntitlements } from "./entitlements-service.ts";
+import {
+	buildEntitlements,
+	hasSelfHostAccess,
+} from "./entitlements-service.ts";
 import { startLivestream } from "./livestream-service.ts";
 import { createRecordingRequest } from "./recording-request-service.ts";
+import { setSelfHostEnabled } from "./selfhost-service.ts";
+import { assertCanRecord } from "./usage-service.ts";
 
 // Prisma exposes operations through a proxy rather than ordinary methods.
 function stubOperation<T>(
@@ -61,14 +66,59 @@ test("a Self-host license unlocks paid tools even after Pro expires", () => {
 
 test("self-host keys alone do not unlock paid tools", () => {
 	const account = buildEntitlements({ ...demo, selfHostConfig });
-	assert.equal(account.plan, "selfhost");
-	assert.equal(account.metered, false);
-	assert.equal(account.retentionHours, null);
+	assert.equal(account.plan, "demo");
+	assert.equal(account.selfHostAllowed, false);
+	assert.equal(account.metered, true);
 	assert.equal(account.editor, false);
 	assert.equal(account.videoUpload, false);
 	assert.equal(account.studioPreview, false);
 	assert.equal(account.livestream, false);
 	assert.equal(account.maxUploadBytes, 0);
+});
+
+test("Pro can enable Self-host without a purchase, then disable it after expiry", async (t) => {
+	let user = { ...paid, currentPeriodEnd: new Date(Date.now() + 60_000) };
+	stubOperation(t, prisma.user, "findUnique", async () => user);
+	const update = stubOperation(
+		t,
+		prisma.selfHostConfig,
+		"update",
+		async () => ({
+			...selfHostConfig,
+		}),
+	);
+	assert.equal(await hasSelfHostAccess(user.id), true);
+	await setSelfHostEnabled(user.id, true);
+	const own = buildEntitlements({ ...user, selfHostConfig });
+	assert.equal(own.plan, "selfhost");
+	assert.equal(own.metered, false);
+	assert.equal(own.retentionHours, null);
+	assert.equal(
+		buildEntitlements({ ...user, selfHostConfig }, false).plan,
+		"pro",
+	);
+	user = expired;
+	assert.equal(await hasSelfHostAccess(user.id), false);
+	assert.equal(buildEntitlements({ ...user, selfHostConfig }).plan, "demo");
+	await assert.rejects(
+		setSelfHostEnabled(user.id, true),
+		/SELFHOST_LICENSE_REQUIRED/,
+	);
+	await setSelfHostEnabled(user.id, false);
+	assert.equal(update.mock.callCount(), 2);
+});
+
+test("old Self-host spaces cannot start new recordings without current access", async (t) => {
+	stubOperation(t, prisma.user, "findUnique", async () => ({
+		...demo,
+		selfHostConfig,
+	}));
+	await assert.rejects(
+		assertCanRecord(demo.id, true),
+		/SELFHOST_LICENSE_REQUIRED/,
+	);
+	// Old recordings keep their original output limits.
+	assert.equal(buildEntitlements(demo, true).watermark, false);
 });
 
 test("Pro unlocks paid tools on managed and self-hosted infrastructure", () => {

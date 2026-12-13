@@ -1,5 +1,9 @@
 import { Router } from "express";
 import { prisma } from "../db/index.ts";
+import {
+	activeProFilter,
+	activeSelfHostFilter,
+} from "../services/entitlements-service.ts";
 import { daysAgo } from "./util.ts";
 
 export const statsAdminRoutes = Router();
@@ -9,10 +13,6 @@ type DayRow = { d: string; n: bigint };
 const perDay = (rows: DayRow[]) =>
 	rows.map((r) => ({ _id: r.d, count: Number(r.n) }));
 
-const SELF_HOST = {
-	selfHostConfig: { is: { enabled: true, lastValidatedAt: { not: null } } },
-};
-
 // Accounts, plans and billing only: nothing about what people record or host.
 statsAdminRoutes.get("/stats/overview", async (_req, res) => {
 	const now = new Date();
@@ -20,10 +20,8 @@ statsAdminRoutes.get("/stats/overview", async (_req, res) => {
 	const d30 = daysAgo(30);
 	const today = new Date(now);
 	today.setUTCHours(0, 0, 0, 0);
-	const proActive = {
-		plan: "PRO" as const,
-		OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }],
-	};
+	const proActive = activeProFilter();
+	const selfHost = activeSelfHostFilter();
 
 	const [
 		users,
@@ -37,8 +35,8 @@ statsAdminRoutes.get("/stats/overview", async (_req, res) => {
 		usersByDay,
 	] = await Promise.all([
 		prisma.user.count(),
-		prisma.user.count({ where: SELF_HOST }),
-		prisma.user.count({ where: { AND: [proActive, { NOT: SELF_HOST }] } }),
+		prisma.user.count({ where: selfHost }),
+		prisma.user.count({ where: { AND: [proActive, { NOT: selfHost }] } }),
 		prisma.user.count({ where: { createdAt: { gte: today } } }),
 		prisma.user.count({ where: { createdAt: { gte: d7 } } }),
 		prisma.user.count({ where: { createdAt: { gte: d30 } } }),

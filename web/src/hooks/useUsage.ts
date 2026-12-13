@@ -23,6 +23,9 @@ export interface Usage {
   warning: boolean;
 }
 
+export const hasSelfHostAccess = (usage?: Usage) =>
+  !!(usage?.subscribed || usage?.self_host_licensed);
+
 interface Entitlements {
   plan: "demo" | "pro" | "selfhost";
   metered: boolean;

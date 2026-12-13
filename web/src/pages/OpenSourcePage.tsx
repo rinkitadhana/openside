@@ -32,21 +32,21 @@ const terminalLines = [
 const hostingOptions = [
   {
     name: "Bring your own keys",
-    tagline: "Use openside.pro on your own infrastructure.",
+    tagline: "Use your LiveKit and R2 accounts on openside.pro.",
     need: [
       "A LiveKit project, on LiveKit Cloud or your own server",
       "A Cloudflare R2 bucket",
     ],
     get: [
       "Unlimited recording time, participants, and retention",
-      "No watermark and no Openside fee",
+      "All paid tools for $14.99 once or included with Pro",
       "Keys encrypted with AES-256-GCM, never shown back in full",
       "Calls on your LiveKit, recordings in your bucket",
     ],
   },
   {
     name: "Deploy everything",
-    tagline: "Run the whole app from the repository.",
+    tagline: "Deploy the app from GitHub for free. Purchases on openside.pro do not transfer.",
     need: [
       "Node.js 20+ and pnpm 10+",
       "PostgreSQL and Redis",

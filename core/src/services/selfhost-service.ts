@@ -14,6 +14,7 @@ import { RoomServiceClient } from "livekit-server-sdk";
 import { prisma } from "../db/index.ts";
 import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto.ts";
 import { validateGroqKey } from "../lib/groq.ts";
+import { hasSelfHostAccess } from "./entitlements-service.ts";
 import { invalidateInfraCache } from "./infra-service.ts";
 
 interface SelfHostInput {
@@ -141,13 +142,9 @@ export async function getSelfHostView(
 	return config ? toView(config) : null;
 }
 
-/** Self-host is a paid one-time license. Throws SELFHOST_LICENSE_REQUIRED. */
-async function assertSelfHostLicensed(userId: string): Promise<void> {
-	const user = await prisma.user.findUnique({
-		where: { id: userId },
-		select: { selfHostLicensedAt: true },
-	});
-	if (!user?.selfHostLicensedAt) throw new Error("SELFHOST_LICENSE_REQUIRED");
+async function assertSelfHostAccess(userId: string): Promise<void> {
+	if (!(await hasSelfHostAccess(userId)))
+		throw new Error("SELFHOST_LICENSE_REQUIRED");
 }
 
 /** Validate then store (encrypted). Replaces any existing config. */
@@ -155,7 +152,7 @@ export async function saveSelfHostConfig(
 	userId: string,
 	input: SelfHostInput,
 ): Promise<SelfHostView> {
-	await assertSelfHostLicensed(userId);
+	await assertSelfHostAccess(userId);
 	await validateLiveKit(input);
 	await validateR2(input);
 
@@ -186,7 +183,7 @@ export async function setSelfHostEnabled(
 	userId: string,
 	enabled: boolean,
 ): Promise<SelfHostView> {
-	if (enabled) await assertSelfHostLicensed(userId);
+	if (enabled) await assertSelfHostAccess(userId);
 	const config = await prisma.selfHostConfig.update({
 		where: { userId },
 		data: { enabled },
@@ -211,6 +208,7 @@ export async function setSelfHostGroqKey(
 	userId: string,
 	apiKey: string | null,
 ): Promise<SelfHostView> {
+	if (apiKey !== null) await assertSelfHostAccess(userId);
 	const existing = await prisma.selfHostConfig.findUnique({
 		where: { userId },
 		select: { id: true },
