@@ -10,7 +10,7 @@
 
 **Openside** is an open-source, self-hostable recording studio - capture high-quality meetings, podcasts, and screen recordings with multi-track, per-participant recording, then finalize them into clean, downloadable video.
 
-[![Latest release](https://img.shields.io/badge/release-v1.0.1-blue.svg)](https://github.com/rinkitadhana/openside/releases/tag/v1.0.1)
+[![Latest release](https://img.shields.io/badge/release-v1.1.0-blue.svg)](https://github.com/rinkitadhana/openside/releases/tag/v1.1.0)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Self-hostable](https://img.shields.io/badge/self--hostable-yes-brightgreen.svg)](#getting-started-local-dev)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-orange.svg)](#contributing)
