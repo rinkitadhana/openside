@@ -1,11 +1,11 @@
-import { paidFeatures } from "@/lib/paidFeatures";
+import { paidFeatures, selfHostBenefits, selfHostDescription, selfHostNotice, selfHostSubtitle } from "@/lib/paidFeatures";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/toast";
 import { backdropMotion, panelMotion, usePresence } from "@/hooks/usePresence";
-import { useCreateCheckout, useUsage, type Usage } from "@/hooks/useUsage";
+import { hasSelfHostAccess, useCreateCheckout, useUsage, type Usage } from "@/hooks/useUsage";
 
 interface PricingModalProps {
   open: boolean;
@@ -50,6 +50,7 @@ const plans: {
       "20 hrs recording/month",
       "Up to 5 participants",
       "30-day recording retention",
+      "Self-host included at no extra cost",
       "No watermark",
       "Separate participant tracks",
       "Cloud backup",
@@ -65,10 +66,11 @@ const plans: {
     originalPrice: "$39.99",
     badge: "One-time",
     discount: "62% off",
-    description: "Pay once for all paid tools and unlimited recording on your own LiveKit and R2.",
+    description: selfHostDescription,
     features: [
       "Up to 4K recording",
       "48kHz audio",
+      ...selfHostBenefits,
       "Unlimited recording",
       "Unlimited participants",
       "Unlimited retention",
@@ -87,7 +89,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   const { data: usage } = useUsage();
   const checkout = useCreateCheckout();
   const currentPlan = usage?.plan ?? "demo";
-  const licensed = usage?.self_host_licensed ?? false;
+  const canSelfHost = hasSelfHostAccess(usage);
   const isCurrentPlan = (planId: Usage["plan"]) =>
     planId === "pro" ? usage?.subscribed === true : planId === currentPlan;
 
@@ -104,7 +106,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
   if (!rendered) return null;
 
   const handleSelect = (planId: Usage["plan"]) => {
-    if (planId === "pro" || (planId === "selfhost" && !licensed)) {
+    if (planId === "pro" || (planId === "selfhost" && !canSelfHost)) {
       checkout.mutate(planId, {
         onSuccess: (url) => {
           window.location.href = url;
@@ -125,10 +127,10 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
         ? "Starting..."
         : "Upgrade to Pro";
     if (planId === "selfhost") {
-      if (licensed) return "Set up self-host";
+      if (canSelfHost) return "Set up self-host";
       return checkout.isPending && checkout.variables === "selfhost"
         ? "Starting..."
-        : "Buy self-host";
+        : "Buy Self-host";
     }
     return "Free";
   };
@@ -163,7 +165,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
             Choose your plan
           </h2>
           <p className="mt-0.5 text-sm text-fg-muted">
-            Both paid plans include the same tools. Choose managed recording with Pro or use your own infrastructure with Self-host.
+            Both plans include all paid tools. Pro also includes managed recording and the option to use your own keys.
           </p>
         </div>
 
@@ -173,6 +175,7 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
             const disabled =
               isCurrent ||
               plan.id === "demo" ||
+              !usage ||
               checkout.isPending;
 
             return (
@@ -223,6 +226,9 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
                 </div>
 
                 <p className="mt-3 text-sm leading-6 text-fg-muted">
+                  {plan.id === "selfhost" && (
+                    <strong className="mb-1 block font-medium text-foreground">{selfHostSubtitle}</strong>
+                  )}
                   {plan.description}
                 </p>
 
@@ -243,6 +249,9 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
                   ))}
                 </ul>
 
+                {plan.id === "selfhost" && !canSelfHost && (
+                  <p className="mb-3 text-xs leading-5 text-fg-muted">{selfHostNotice}</p>
+                )}
                 <button
                   type="button"
                   onClick={() => handleSelect(plan.id)}

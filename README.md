@@ -34,12 +34,15 @@
 - **Calendar & scheduling** - schedule meetings, send calendar invites, and see past recordings and screen takes on a calendar
 - **Shareable recordings** - share any recording from your projects with a link
 - **Export in any format** - download your recordings as MP4, WebM, MP3, or WAV
-- **Cheaper than SaaS** - no per-seat fees; self-host for a one-time fee plus the infra you use
-- **Self-host plan** - a one-time $14.99 unlocks unlimited, watermark-free recording on your own LiveKit and storage, connected in settings
+- **Self-host on openside.pro** - pay $14.99 once or use the access included with active Pro. Connect your own LiveKit and Cloudflare R2 keys in Settings.
 - **Open source & self-hostable** - MIT licensed, no vendor lock-in
 - **Editor** (Pro or Self-host) - edit takes in the browser: text-based editing from a transcript, filler-word and pause removal, captions, scenes and layouts (grid, solo, screen share), smart speaker layouts, 16:9 / 1:1 / 9:16, and server-rendered MP4 export
 
-On the hosted app, the one-time self-host license covers unlimited recording on your own infrastructure. Pro and Self-host both include editing, video uploads, guest recording requests, livestreaming, early Studio track previews and draft transcripts.
+### Self-host on openside.pro or deploy independently?
+
+**Using openside.pro with your own keys** gives you all paid tools without a Pro subscription. We run the application, database, API and processing workers. Open **Settings > Self-host** to connect LiveKit for calls and Cloudflare R2 for storage. Add your Groq API key for transcripts and captions. You pay these providers directly. Openside imposes no limits on recording time, participants or retention with your own keys. Provider limits apply.
+
+**Running the entire app yourself** is free under the MIT license. You operate the services and maintain your deployment. Purchases on openside.pro cannot activate a separate installation. See [Getting started](#getting-started-local-dev).
 
 ### Livestream a Space
 

@@ -184,6 +184,10 @@ export async function assertCanRecord(
 	selfHosted?: boolean | null,
 ): Promise<Entitlements> {
 	const entitlements = await getEntitlements(ownerUserId, selfHosted);
+	// A space may have been created before its owner's Pro subscription ended.
+	if (entitlements.plan === "selfhost" && !entitlements.selfHostAllowed) {
+		throw new Error("SELFHOST_LICENSE_REQUIRED");
+	}
 	if (!entitlements.metered) return entitlements;
 
 	// Judged by the side this recording runs on - getUsage() follows the

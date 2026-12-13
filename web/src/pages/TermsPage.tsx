@@ -9,7 +9,7 @@ import LegalLayout, {
 const TermsPage = () => (
   <LegalLayout
     title="Terms of Service"
-    updated="October 23, 2026"
+    updated="December 13, 2026"
   >
     <LegalSection title="Agreement">
       <p>
@@ -88,7 +88,9 @@ const TermsPage = () => (
           "The Demo plan is free and has limits on quality, length, participants, and retention, as shown on our pricing page.",
           "Pro is a paid monthly subscription. Payments are processed by Polar, which acts as the merchant of record and handles taxes, invoices, and refunds.",
           "Subscriptions renew automatically until you cancel. When you cancel, you keep Pro until the end of the current billing period.",
-          "The Self-host plan is a one-time payment that lets you use your own LiveKit and storage keys. It is not a subscription. You also pay those providers directly for the infrastructure you use. A full refund of the Self-host plan removes access to it.",
+          "The one-time Self-host purchase includes all paid tools on openside.pro without a Pro subscription. You provide your own LiveKit and Cloudflare R2 keys for calls and recording storage. Openside runs the application, database and processing workers.",
+          "Active Pro subscriptions include Self-host at no additional charge. When Pro ends, Self-host access continues if you own the one-time plan. A full refund removes the one-time license.",
+          "You can deploy the open-source application independently for free. Purchases on openside.pro do not activate or transfer to separate installations.",
           "We may change prices or plan limits. We will give you notice before a price change affects your subscription.",
         ]}
       />
@@ -106,7 +108,7 @@ const TermsPage = () => (
 
     <LegalSection title="Self-hosted keys">
       <p>
-        If you connect your own LiveKit or storage, you are responsible for
+        If you connect LiveKit, Cloudflare R2 or an optional service such as Groq for AI transcription, you are responsible for
         those accounts, their costs, and the data stored in them. We are not
         responsible for outages, charges, or data loss on infrastructure you
         control.

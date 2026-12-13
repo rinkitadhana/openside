@@ -1,9 +1,11 @@
 import express, { type Request, type Response } from "express";
-import { prisma } from "../db/index.ts";
 import type { AuthenticatedRequest } from "../middlewares/auth-middleware.ts";
 import { authMiddleware } from "../middlewares/auth-middleware.ts";
 import { findOrCreateUser } from "../services/auth-service.ts";
-import { hasActiveSubscription } from "../services/entitlements-service.ts";
+import {
+	hasActiveSubscription,
+	hasSelfHostAccess,
+} from "../services/entitlements-service.ts";
 import {
 	type CheckoutProduct,
 	TOP_UP_PACKS,
@@ -87,19 +89,11 @@ router.post(
 				});
 				return;
 			}
-			const licensed =
-				product === "selfhost" &&
-				(
-					await prisma.user.findUnique({
-						where: { id: user.id },
-						select: { selfHostLicensedAt: true },
-					})
-				)?.selfHostLicensedAt;
-			if (licensed) {
+			if (product === "selfhost" && (await hasSelfHostAccess(user.id))) {
 				res.status(409).json({
 					success: false,
 					data: null,
-					message: "You already own the self-host license!",
+					message: "Your account already includes Self-host.",
 				});
 				return;
 			}
