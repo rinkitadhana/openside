@@ -5,6 +5,7 @@ import { FaPersonPraying } from "react-icons/fa6";
 import { SiLoom } from "react-icons/si";
 
 import SpaceBlueprint from "@/components/landing/SpaceBlueprint";
+import { releases } from "@/components/landing/releases";
 import { RiversideIcon } from "@/components/landing/BrandIcons";
 import MarketingLayout, {
   SectionDivider,
@@ -20,6 +21,7 @@ import {
   SponsorsSection,
   TestimonialsSection,
   UseCasesSection,
+  WhatsNewSection,
 } from "@/components/landing/sections";
 
 const LandingPage = () => {
@@ -96,6 +98,12 @@ const LandingPage = () => {
       <SectionDivider />
       <TestimonialsSection />
       <SectionDivider />
+      {releases.length > 0 && (
+        <>
+          <WhatsNewSection />
+          <SectionDivider />
+        </>
+      )}
       <SponsorsSection />
       <SectionDivider />
       <PricingSection />

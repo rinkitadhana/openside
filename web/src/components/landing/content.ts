@@ -1,4 +1,4 @@
-import { paidFeatures, selfHostBenefits, selfHostDescription, selfHostFaqs } from "@/lib/paidFeatures";
+import { paidFeatures, selfHostBenefits, selfHostFaqs } from "@/lib/paidFeatures";
 // Copy and data shared by the marketing pages.
 
 import {
@@ -257,8 +257,6 @@ export const pricingPlans = [
     badge: "One-time",
     discount: "62% off",
     priceSuffix: "",
-    description:
-      selfHostDescription,
     features: [
       "Up to 4K recording",
       "48kHz audio",

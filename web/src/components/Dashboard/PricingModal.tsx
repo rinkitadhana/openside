@@ -1,4 +1,4 @@
-import { paidFeatures, selfHostBenefits, selfHostDescription, selfHostNotice, selfHostSubtitle } from "@/lib/paidFeatures";
+import { paidFeatures, selfHostBenefits, selfHostSubtitle } from "@/lib/paidFeatures";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
@@ -20,7 +20,7 @@ const plans: {
   badge?: string;
   discount?: string;
   priceSuffix?: string;
-  description: string;
+  description?: string;
   features: string[];
   featured?: boolean;
 }[] = [
@@ -66,7 +66,6 @@ const plans: {
     originalPrice: "$39.99",
     badge: "One-time",
     discount: "62% off",
-    description: selfHostDescription,
     features: [
       "Up to 4K recording",
       "48kHz audio",
@@ -249,9 +248,6 @@ const PricingModal = ({ open, onClose }: PricingModalProps) => {
                   ))}
                 </ul>
 
-                {plan.id === "selfhost" && !canSelfHost && (
-                  <p className="mb-3 text-xs leading-5 text-fg-muted">{selfHostNotice}</p>
-                )}
                 <button
                   type="button"
                   onClick={() => handleSelect(plan.id)}

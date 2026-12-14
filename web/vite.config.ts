@@ -14,6 +14,7 @@ export default defineConfig({
     fs: {
       allow: [
         searchForWorkspaceRoot(process.cwd()),
+        path.resolve(__dirname, "../CHANGELOG.md"),
         path.resolve(__dirname, "../core/src/editor-shared"),
       ],
     },
