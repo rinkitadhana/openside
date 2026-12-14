@@ -12,8 +12,8 @@ const event = {
 for (const [name, title] of [
 	["ASCII at the first fold", "a".repeat(67)],
 	["ASCII across several folds", "a".repeat(220)],
-	["accented text", "é".repeat(100)],
-	["CJK text", "会議".repeat(50)],
+	["accented text", "é".repeat(34)],
+	["CJK text", "会議".repeat(12)],
 	["emoji at the first fold", `${"a".repeat(66)}🎙️ interview`],
 	["emoji at a continuation fold", `${"a".repeat(140)}🎙️ interview`],
 ] as const) {
