@@ -1,4 +1,4 @@
-import { paidFeatures, selfHostBenefits, selfHostFaqs } from "@/lib/paidFeatures";
+import { paidPlanFeatures, selfHostFaqs } from "@/lib/paidFeatures";
 // Copy and data shared by the marketing pages.
 
 import {
@@ -234,19 +234,7 @@ export const pricingPlans = [
     priceSuffix: "/mo",
     description:
       "Managed infrastructure with zero setup. Just hit record and we handle the rest.",
-    features: [
-      "Up to 4K recording",
-      "48kHz audio",
-      "20 hours of recording per month",
-      "Up to 5 participants",
-      "30-day recording retention",
-      "Self-host included at no extra cost",
-      "No watermark",
-      "Separate participant tracks",
-      "Cloud backup",
-      "Screen recorder",
-      ...paidFeatures,
-    ],
+    features: paidPlanFeatures("pro"),
     cta: "Start with Pro",
     featured: true,
   },
@@ -257,19 +245,7 @@ export const pricingPlans = [
     badge: "One-time",
     discount: "62% off",
     priceSuffix: "",
-    features: [
-      "Up to 4K recording",
-      "48kHz audio",
-      ...selfHostBenefits,
-      "Unlimited recording",
-      "Unlimited participants",
-      "Unlimited retention",
-      "No watermark",
-      "Separate participant tracks",
-      "Cloud backup",
-      "Screen recorder",
-      ...paidFeatures,
-    ],
+    features: paidPlanFeatures("selfhost"),
     cta: "Buy Self-host",
     featured: false,
   },
