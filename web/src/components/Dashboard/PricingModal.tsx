@@ -1,4 +1,4 @@
-import { paidFeatures, selfHostBenefits, selfHostSubtitle } from "@/lib/paidFeatures";
+import { paidPlanFeatures, selfHostSubtitle } from "@/lib/paidFeatures";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Check, X } from "lucide-react";
@@ -44,19 +44,7 @@ const plans: {
     price: "$8.99",
     priceSuffix: "/mo",
     description: "Managed infrastructure with zero setup. Just hit record.",
-    features: [
-      "Up to 4K recording",
-      "48kHz audio",
-      "20 hrs recording/month",
-      "Up to 5 participants",
-      "30-day recording retention",
-      "Self-host included at no extra cost",
-      "No watermark",
-      "Separate participant tracks",
-      "Cloud backup",
-      "Screen recorder",
-      ...paidFeatures,
-    ],
+    features: paidPlanFeatures("pro"),
     featured: true,
   },
   {
@@ -66,19 +54,7 @@ const plans: {
     originalPrice: "$39.99",
     badge: "One-time",
     discount: "62% off",
-    features: [
-      "Up to 4K recording",
-      "48kHz audio",
-      ...selfHostBenefits,
-      "Unlimited recording",
-      "Unlimited participants",
-      "Unlimited retention",
-      "No watermark",
-      "Separate participant tracks",
-      "Cloud backup",
-      "Screen recorder",
-      ...paidFeatures,
-    ],
+    features: paidPlanFeatures("selfhost"),
   },
 ];
 

@@ -1,12 +1,6 @@
 export const selfHostSubtitle = "Your infrastructure. Our managed platform.";
 export const selfHostNotice =
   "For openside.pro only. This purchase won’t activate a separate installation. Deploying the app from GitHub is free.";
-export const selfHostBenefits = [
-  "No Openside subscription required",
-  "Managed app and processing workers",
-  "Use your own API keys",
-  "Included with active Pro",
-];
 
 export const selfHostFaqs = [
   {
@@ -31,7 +25,19 @@ export const selfHostFaqs = [
   },
 ];
 
-export const paidFeatures = [
+export const paidPlanFeatures = (plan: "pro" | "selfhost") => [
+  "Up to 4K recording",
+  "48kHz audio",
+  plan === "pro" ? "20 hours of recording per month" : "Unlimited recording",
+  plan === "pro" ? "Up to 5 participants" : "Unlimited participants",
+  plan === "pro" ? "30-day recording retention" : "Unlimited retention",
+  plan === "pro"
+    ? "Self-host included at no extra cost"
+    : "Included with active Pro",
+  "No watermark",
+  "Separate participant tracks",
+  "Cloud backup",
+  "Screen recorder",
   "Upload videos with share links",
   "Guest recording requests",
   "Video editor",
