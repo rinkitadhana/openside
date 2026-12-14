@@ -19,6 +19,7 @@ import JsonLd from "@/components/landing/JsonLd";
 import { HeaderAuthCTA } from "@/components/landing/LandingAuthCTA";
 import { discordInviteUrl } from "@/components/landing/content";
 import { EASE } from "@/components/landing/motion";
+import { releases } from "@/components/landing/releases";
 import { Button } from "@/components/shared/ui/button";
 import { useHydrated } from "@/hooks/useHydrated";
 import { isMarketingPreview } from "@/lib/marketingPreview";
@@ -127,20 +128,35 @@ const MarketingHeader = ({ onOpenAuth }: { onOpenAuth: OpenAuth }) => {
   return (
     <header className="absolute inset-x-0 top-0 z-20">
       <nav className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center px-4 py-3 sm:px-0">
-        <Link to="/" className="flex items-center gap-2 justify-self-start">
-          <img
-            src="/logo/logo-dark.png"
-            className="h-full w-[24px] select-none"
-            alt="Openside"
-          />
-          <span className="text-lg font-bold uppercase text-white">
-            Openside
-          </span>
-        </Link>
+        <div className="flex w-max items-center gap-2">
+          <Link to="/" className="flex items-center gap-2">
+            <img
+              src="/logo/logo-dark.png"
+              className="h-full w-[24px] select-none"
+              alt="Openside"
+            />
+            <span className="text-lg font-bold uppercase text-white">
+              Openside
+            </span>
+          </Link>
+          {pathname === "/" && releases[0] && (
+            <Link
+              to="/#whats-new"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                scrollIfCurrent("/#whats-new");
+              }}
+              aria-label={`What's new in Openside ${releases[0].version}`}
+              className="rounded-full border border-white/25 bg-white/10 px-2 py-0.5 text-xs font-medium text-white transition-colors hover:bg-white/25"
+            >
+              {releases[0].version}
+            </Link>
+          )}
+        </div>
 
         <nav
           aria-label="Main navigation"
-          className="col-start-2 hidden items-center gap-2 justify-self-center text-sm font-medium text-white/80 md:flex"
+          className="col-start-2 hidden items-center gap-2 justify-self-center text-sm font-medium text-white/80 lg:flex"
         >
           {NAV_LINKS.map(({ to, label }) => (
             <Link
@@ -162,7 +178,7 @@ const MarketingHeader = ({ onOpenAuth }: { onOpenAuth: OpenAuth }) => {
             <GithubStarButton />
             <XProfileButton />
           </div>
-          <span className="hidden md:inline-flex">
+          <span className="hidden lg:inline-flex">
             <HeaderAuthCTA onOpenAuth={onOpenAuth} />
           </span>
           <button
@@ -170,7 +186,7 @@ const MarketingHeader = ({ onOpenAuth }: { onOpenAuth: OpenAuth }) => {
             onClick={() => setMobileMenuOpen((open) => !open)}
             aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
             aria-expanded={mobileMenuOpen}
-            className="flex size-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/10 md:hidden"
+            className="flex size-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/10 lg:hidden"
           >
             {mobileMenuOpen ? (
               <X className="size-5" />
@@ -188,7 +204,7 @@ const MarketingHeader = ({ onOpenAuth }: { onOpenAuth: OpenAuth }) => {
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.25, ease: EASE }}
-            className="overflow-hidden md:hidden"
+            className="overflow-hidden lg:hidden"
           >
             <nav
               aria-label="Mobile navigation"

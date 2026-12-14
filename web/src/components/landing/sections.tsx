@@ -1,5 +1,6 @@
 import { useState, type ElementType, type ReactNode } from "react";
-import { Check, Globe, Heart, Play } from "lucide-react";
+import { ArrowUpRight, Check, Globe, Heart, Play } from "lucide-react";
+import { releases, releasesUrl } from "./releases";
 import { FaDiscord, FaGithub, FaLinkedin } from "react-icons/fa";
 import { FaXTwitter } from "react-icons/fa6";
 
@@ -7,7 +8,7 @@ import {
   PricingCTA,
   StartRecordingCTA,
 } from "@/components/landing/LandingAuthCTA";
-import { selfHostNotice, selfHostSubtitle } from "@/lib/paidFeatures";
+import { selfHostSubtitle } from "@/lib/paidFeatures";
 import { useOpenAuth } from "@/components/landing/MarketingLayout";
 import { featureDemos } from "@/components/landing/FeatureDemos";
 import HowItWorksDiagram from "@/components/landing/HowItWorksDiagram";
@@ -477,6 +478,67 @@ const testimonialColumns = (count: number) => {
   return columns;
 };
 
+export const WhatsNewSection = () => (
+  <Section id="whats-new">
+    <div className="flex flex-col items-start justify-between gap-4 md:flex-row">
+      <div className="md:sticky md:top-12 md:w-1/3">
+        <h2 className="font-bricolage text-3xl font-semibold tracking-tight sm:text-4xl">
+          What’s new in Openside
+        </h2>
+        <a
+          href={releasesUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-(--landing-brand-text) hover:underline"
+        >
+          View all releases <ArrowUpRight className="size-4" />
+        </a>
+      </div>
+      <ol className="mt-5 ml-1.5 md:mt-0 md:w-3/5">
+        {releases.map(({ version, date, label, title, summary }, index) => (
+          <li
+            key={version}
+            className="relative border-l border-border pb-10 pl-6 last:border-transparent last:pb-0 sm:pl-9"
+          >
+            <span
+              className={`absolute top-1.5 -left-1.5 size-3 rounded-full ring-4 ring-background ${index === 0 ? "bg-[#F26625]" : "bg-foreground/30"}`}
+            />
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-semibold">{version}</span>
+              {index === 0 && (
+                <span className="rounded-full bg-(--landing-brand-tint)/45 px-2 py-0.5 text-xs font-medium text-(--landing-brand-text)">
+                  Latest
+                </span>
+              )}
+              <time
+                dateTime={date}
+                className="ml-auto text-xs text-foreground/65"
+              >
+                {label}
+              </time>
+            </div>
+            <h3 className="font-bricolage mt-3 text-xl font-semibold">
+              {title}
+            </h3>
+            <p className="mt-1 text-sm leading-6 text-foreground/70">
+              {summary}
+            </p>
+            <a
+              href={`${releasesUrl}/tag/${version}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Release notes for ${version}`}
+              className="mt-3 inline-flex items-center gap-1 text-sm font-medium hover:underline"
+            >
+              Release notes <ArrowUpRight className="size-4" />
+            </a>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </Section>
+);
+
 export const TestimonialsSection = () => (
   <Section id="testimonials">
     <SectionHeading
@@ -696,9 +758,6 @@ export const PricingCards = () => {
             ))}
           </ul>
 
-          {plan.name === "Self-host" && (
-            <p className="mb-3 text-xs leading-5 text-foreground/70">{selfHostNotice}</p>
-          )}
           <PricingCTA
             label={plan.cta}
             product={

@@ -1,6 +1,4 @@
 export const selfHostSubtitle = "Your infrastructure. Our managed platform.";
-export const selfHostDescription =
-  "Connect LiveKit for calls and Cloudflare R2 for storage. We run the app and process your recordings. All Pro tools are included.";
 export const selfHostNotice =
   "For openside.pro only. This purchase won’t activate a separate installation. Deploying the app from GitHub is free.";
 export const selfHostBenefits = [
