@@ -396,9 +396,9 @@ const RecordingSettings = ({
           <div>
             <h3 className={headingClassName}>Cloud backup</h3>
             <p className={descriptionClassName}>
-              When on, each recording also gets a server-side cloud backup as a
-              safety net if a local upload fails. Off by default. When off, no
-              cloud recording is made - only the local capture.
+              Back up video recordings in the cloud while you record. Audio-only
+              sessions upload local microphone recordings without a separate
+              cloud backup.
             </p>
             {!cloudBackupAllowed && (
               <p className="mt-2 text-xs text-warning">

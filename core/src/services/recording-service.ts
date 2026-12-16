@@ -351,7 +351,12 @@ export async function startRecordingSession(data: StartSessionData) {
 		data.cloudBackup === undefined
 			? space.host.cloudBackupEnabled
 			: data.cloudBackup === true;
-	const cloudBackup = entitlements.cloudBackupAllowed && wantsBackup;
+	const recordingMode = clampRecordingMode(space.host.recordingMode);
+	// LiveKit participant egress includes the camera whenever it is published.
+	const cloudBackup =
+		recordingMode !== "AUDIO_ONLY" &&
+		entitlements.cloudBackupAllowed &&
+		wantsBackup;
 
 	// Capture settings are chosen ONCE per session from the host's preferences,
 	// clamped to what their plan allows (DEMO: 720p / 24fps / 44.1kHz), and
@@ -376,7 +381,6 @@ export async function startRecordingSession(data: StartSessionData) {
 	const noiseSuppression = space.host.noiseSuppression;
 	const autoGainControl = space.host.autoGainControl;
 	const echoCancellation = space.host.echoCancellation;
-	const recordingMode = clampRecordingMode(space.host.recordingMode);
 
 	// Atomically claim the space for recording before creating the session. This
 	// closes the double-click/socket retry race where two start requests both
@@ -959,6 +963,7 @@ export async function createParticipantRecording(
 			spaceId: true,
 			stoppedAt: true,
 			cloudBackup: true,
+			recordingMode: true,
 			space: { select: { livekitRoomName: true } },
 		},
 	});
@@ -970,6 +975,16 @@ export async function createParticipantRecording(
 	// This path is space-only; screen recordings use createScreenRecording.
 	if (!session.spaceId) {
 		throw new Error("SESSION_NOT_FOUND");
+	}
+
+	if (
+		session.recordingMode === "AUDIO_ONLY" &&
+		(type !== "AUDIO" ||
+			isScreenShare ||
+			metadata.hasVideo ||
+			metadata.container !== "pcm")
+	) {
+		throw new Error("AUDIO_ONLY_SESSION");
 	}
 
 	// Shortly after a stop, still accept a track whose creation kept failing
