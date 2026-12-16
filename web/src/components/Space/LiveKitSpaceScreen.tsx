@@ -23,6 +23,7 @@ import { getOrCreateSessionId } from "@/utils/ParticipantSessionId";
 import { stopAllLocalMedia } from "@/lib/mediaTracker";
 import { installCallSoundsWarmup, playCallSound } from "@/lib/callSounds";
 import { DEFAULT_FPS, clampFps } from "@/lib/recordingConstants";
+import { callAudioProcessing, matchesAudioProcessing } from "@/lib/callAudioProcessing";
 import type { CallExitReason } from "./CallExitScreen";
 import AppLoader from "@/components/shared/AppLoader";
 import LiveKitControls from "./livekit/LiveKitControls";
@@ -51,12 +52,9 @@ const SIDEBAR_WIDTH_STORAGE_KEY = "space-sidebar-width";
 const clampSidebarWidth = (width: number) =>
   Math.min(Math.max(width, SIDEBAR_MIN_WIDTH), SIDEBAR_MAX_WIDTH);
 
-// Pick the pre-join preview tracks the call can publish as-is, and stop the
-// rest. The mic is only reused when its echo cancellation matches what the call
-// wants (pre-join captures with browser defaults); otherwise LiveKit reopens it.
 const takePreviewTracks = (
   settings: PreJoinSettings | null,
-  echoCancellation: boolean,
+  processing: ReturnType<typeof callAudioProcessing>,
 ) => {
   const stream = settings?.previewStream;
   const isLive = (track: MediaStreamTrack) => track.readyState === "live";
@@ -67,7 +65,7 @@ const takePreviewTracks = (
     ? stream?.getAudioTracks().find(isLive)
     : undefined;
   const audio =
-    audioCandidate?.getSettings().echoCancellation === echoCancellation
+    audioCandidate && matchesAudioProcessing(audioCandidate.getSettings(), processing)
       ? audioCandidate
       : undefined;
 
@@ -209,11 +207,15 @@ const LiveKitSpaceScreen = ({
 
   const audioDeviceId = preJoinSettings?.audioDeviceId;
   const echoCancellation = preJoinSettings?.echoCancellation ?? true;
+  const [joinProcessing] = useState(() =>
+    callAudioProcessing(!echoCancellation, isHost || isHostHint ? user : undefined),
+  );
   // Changed from in-call settings. Kept out of roomOptions on purpose - those
   // rebuild the Room; the settings dialog restarts the live mic instead.
   const [headphonesOverride, setHeadphonesOverride] = useState<
     boolean | null
   >(null);
+  const usingHeadphones = headphonesOverride ?? !echoCancellation;
   const videoDeviceId = preJoinSettings?.videoDeviceId;
   const audioOutputDeviceId = preJoinSettings?.audioOutputDeviceId;
   const wantsAudio = preJoinSettings?.audioEnabled ?? true;
@@ -221,7 +223,7 @@ const LiveKitSpaceScreen = ({
 
   // Taken once at mount: the preview tracks belong to this call from now on.
   const [previewTracks] = useState(() =>
-    takePreviewTracks(preJoinSettings, echoCancellation),
+    takePreviewTracks(preJoinSettings, joinProcessing),
   );
   // Until the pre-join camera/mic are published, show those choices and lock
   // the media controls (LiveKit reports both as off until then).
@@ -249,9 +251,7 @@ const LiveKitSpaceScreen = ({
       // the one chosen on pre-join.
       audioCaptureDefaults: {
         ...(audioDeviceId ? { deviceId: { exact: audioDeviceId } } : {}),
-        echoCancellation,
-        noiseSuppression: true,
-        autoGainControl: true,
+        ...joinProcessing,
       },
       videoCaptureDefaults: {
         ...(videoDeviceId ? { deviceId: { exact: videoDeviceId } } : {}),
@@ -278,7 +278,7 @@ const LiveKitSpaceScreen = ({
         screenShareEncoding: ScreenSharePresets.h1080fps30.encoding,
       },
     }),
-    [audioDeviceId, echoCancellation, videoDeviceId, callTargetFps],
+    [audioDeviceId, joinProcessing, videoDeviceId, callTargetFps],
   );
 
   const room = useMemo(() => new Room(roomOptions), [roomOptions]);
@@ -715,10 +715,8 @@ const LiveKitSpaceScreen = ({
                 deviceId: undefined,
               })
             : room.localParticipant.setMicrophoneEnabled(true, {
+                ...room.options.audioCaptureDefaults,
                 deviceId: undefined,
-                echoCancellation,
-                noiseSuppression: true,
-                autoGainControl: true,
               });
 
           void retry.catch(() => {
@@ -756,11 +754,7 @@ const LiveKitSpaceScreen = ({
         roomCode={roomCode}
         isHost={isHost}
         finalizeOnLeaveRef={recordingFinalizeRef}
-        recordingEchoCancellation={
-          headphonesOverride === null
-            ? preJoinSettings?.echoCancellation === true
-            : !headphonesOverride
-        }
+        recordingEchoCancellation={!usingHeadphones}
       >
         <LiveKitChatProvider>
           <LiveKitReactionsProvider>
@@ -825,7 +819,7 @@ const LiveKitSpaceScreen = ({
                 onEndForAll={handleEndForAll}
                 onLeave={handleLeave}
                 toggleSidebar={toggleSidebar}
-                usingHeadphones={headphonesOverride ?? !echoCancellation}
+                usingHeadphones={usingHeadphones}
                 onHeadphonesChange={setHeadphonesOverride}
                 teleprompterOpen={teleprompterOpen}
                 optionsButtonRef={callOptionsButton}

@@ -105,8 +105,8 @@ const RecordingSettings = ({
       <div className={cardClassName}>
         <h3 className={headingClassName}>Recording mode</h3>
         <p className={descriptionClassName}>
-          Audio-only recordings skip video capture and produce lossless WAV and
-          MP3 downloads.
+          In audio-only mode, you can see each other on camera while recording
+          just the audio. Download a lossless WAV or an MP3.
         </p>
         <div
           className={cn(
@@ -342,8 +342,8 @@ const RecordingSettings = ({
       <div className={cardClassName}>
         <h3 className={headingClassName}>Noise reduction</h3>
         <p className={descriptionClassName}>
-          These controls affect only the recorded PCM master, not your live
-          call.
+          These settings apply to the WAV recording and your microphone when
+          you join a call. Speakers also use echo cancellation.
         </p>
         <div className={cn("flex flex-col gap-4", isCall ? "mt-3" : "mt-4")}>
           {[
@@ -396,9 +396,9 @@ const RecordingSettings = ({
           <div>
             <h3 className={headingClassName}>Cloud backup</h3>
             <p className={descriptionClassName}>
-              When on, each recording also gets a server-side cloud backup as a
-              safety net if a local upload fails. Off by default. When off, no
-              cloud recording is made - only the local capture.
+              Back up video recordings in the cloud while you record. Audio-only
+              sessions upload local microphone recordings without a separate
+              cloud backup.
             </p>
             {!cloudBackupAllowed && (
               <p className="mt-2 text-xs text-warning">

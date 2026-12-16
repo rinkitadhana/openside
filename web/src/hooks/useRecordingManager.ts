@@ -149,6 +149,7 @@ interface UseRecordingManagerOptions {
 }
 
 interface UseRecordingManagerReturn {
+  activeRecordingMode: RecordingStartedData["recordingMode"] | null;
   draftTranscriptActive: boolean;
   pcmCaptureState: PcmCaptureState;
   resumePcmFromGesture: () => void;
@@ -928,6 +929,7 @@ export default function useRecordingManager(
       void pcmRef.current.switchDevice({
         audioId: mic.getSettings().deviceId,
         callTrack: mic,
+        echoCancellation: recordingEchoCancellationRef.current,
       });
     }
     if (data.recordingMode === "AUDIO_ONLY") setError(null);
@@ -1875,6 +1877,10 @@ export default function useRecordingManager(
   }, [recordingState, isHost, sessionId]);
 
   return {
+    activeRecordingMode:
+      recordingState === "countdown" || recordingState === "recording"
+        ? (startDataRef.current?.recordingMode ?? null)
+        : null,
     draftTranscriptActive: startDataRef.current?.studioDraftTranscript === true,
     pcmCaptureState: pcmCapture.captureState,
     resumePcmFromGesture: pcmCapture.resumeFromGesture,

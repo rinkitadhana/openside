@@ -1037,6 +1037,14 @@ export async function createParticipantRecordingController(
 				});
 				return;
 			}
+			if (error.message === "AUDIO_ONLY_SESSION") {
+				res.status(400).json({
+					success: false,
+					data: null,
+					message: "Audio-only sessions accept only PCM microphone tracks.",
+				});
+				return;
+			}
 			if (error.message === "PARTICIPANT_NOT_FOUND") {
 				res.status(404).json({
 					success: false,

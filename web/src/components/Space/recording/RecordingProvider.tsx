@@ -47,6 +47,9 @@ export interface ParticipantUpload {
 }
 
 interface RecordingContextValue {
+  activeRecordingMode: ReturnType<
+    typeof useRecordingManager
+  >["activeRecordingMode"];
   isAudioStarting: boolean;
   recordingState: RecordingState;
   /** True while a recording is active anywhere in its lifecycle. */
@@ -526,6 +529,7 @@ const RecordingProvider = ({
     () => ({
       isAudioStarting,
       recordingState: manager.recordingState,
+      activeRecordingMode: manager.activeRecordingMode,
       isActive,
       isPaused: manager.isPaused,
       isPauseRequestPending: manager.isPauseRequestPending,
