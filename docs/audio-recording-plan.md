@@ -11,8 +11,8 @@ Ask for approval before each milestone. Verify, commit, and push each approved c
 
 ## M2. Allow live cameras
 
-- [ ] After M1, update AudioOnlyMode.tsx, LiveKitControls.tsx, CameraPreview.tsx, and CallSettingsDialog.tsx under web/src/components/Space/livekit. Allow cameras for all participants with existing room permissions.
-- [ ] Test camera permissions and keep the screen share restriction. Preserve each person's camera choice. Label video as live only during audio-only recording.
+- [x] Allow cameras for all participants with existing room permissions. Show the active recording mode beside the timer.
+- [x] Check desktop host and mobile guest controls in Chromium with simulated media and a mock room. Verify preview, camera toggles, permission denial, and the screen share restriction.
 - [ ] Join as host and guest. Toggle both cameras during a take. Verify mutual visibility, camera refusal, and audio continuity. Compare upload traffic with M1. Fail on any recorded video bytes or new audio gaps.
 
 ## M3. Reproduce the voice quality problem

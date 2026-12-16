@@ -149,6 +149,7 @@ interface UseRecordingManagerOptions {
 }
 
 interface UseRecordingManagerReturn {
+  activeRecordingMode: RecordingStartedData["recordingMode"] | null;
   draftTranscriptActive: boolean;
   pcmCaptureState: PcmCaptureState;
   resumePcmFromGesture: () => void;
@@ -1875,6 +1876,10 @@ export default function useRecordingManager(
   }, [recordingState, isHost, sessionId]);
 
   return {
+    activeRecordingMode:
+      recordingState === "countdown" || recordingState === "recording"
+        ? (startDataRef.current?.recordingMode ?? null)
+        : null,
     draftTranscriptActive: startDataRef.current?.studioDraftTranscript === true,
     pcmCaptureState: pcmCapture.captureState,
     resumePcmFromGesture: pcmCapture.resumeFromGesture,

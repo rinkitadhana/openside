@@ -82,7 +82,7 @@ import {
 } from "../recording/RecordingProvider";
 import { useStartingMedia } from "./StartingMediaContext";
 import { useCameraPreview } from "./CameraPreview";
-import { useIsAudioOnlyCall } from "./AudioOnlyMode";
+import { useIsAudioOnlyMode } from "./AudioOnlyMode";
 import CallSettingsDialog, { type SettingsTab } from "./CallSettingsDialog";
 import { shouldPreviewCamera } from "@/lib/cameraPreviewPreference";
 import {
@@ -808,8 +808,7 @@ const LiveKitControls = ({
   const connectionState = useConnectionState();
   const isStartingMedia =
     startingMedia !== null || connectionState !== ConnectionState.Connected;
-  // Host set the call to audio-only: cameras and screen share stay off.
-  const isAudioOnly = useIsAudioOnlyCall();
+  const isAudioOnly = useIsAudioOnlyMode();
   const isScreenShareLocked = isStartingMedia || isAudioOnly;
   const showMicOn = startingMedia ? startingMedia.audioOn : isMicrophoneEnabled;
   const showCameraOn = startingMedia ? startingMedia.videoOn : isCameraEnabled;
@@ -954,7 +953,6 @@ const LiveKitControls = ({
     // Turning on goes through the preview (unless turned off in settings),
     // which publishes on confirm and explains access/device failures itself.
     if (!isCameraEnabled) {
-      if (isAudioOnly) return;
       if (shouldPreviewCamera()) toggleCameraPreview();
       else await turnOnCameraDirectly();
       return;
@@ -1629,6 +1627,14 @@ const LiveKitControls = ({
         >
           {formatRecordingDuration(recording.recordingDurationMs)}
         </span>
+        {recording.activeRecordingMode === "AUDIO_ONLY" && (
+          <span
+            className="whitespace-nowrap text-xs font-medium text-foreground"
+            title="Camera video is visible in the call and excluded from the recording."
+          >
+            Audio only
+          </span>
+        )}
         {recording.draftTranscriptActive && (
           <span role="status" className="text-xs text-fg-muted">
             Audio transcribed by Groq
@@ -2025,7 +2031,6 @@ const LiveKitControls = ({
     active,
     menuId,
     disabled = false,
-    disabledReason,
     anchorRef,
   }: {
     icon: ReactNode;
@@ -2036,10 +2041,9 @@ const LiveKitControls = ({
     active: boolean;
     menuId: "mic" | "cam";
     disabled?: boolean;
-    disabledReason?: string;
     anchorRef?: (element: HTMLElement | null) => void;
   }) => (
-    <div className="flex flex-col gap-1 items-center" title={disabledReason}>
+    <div className="flex flex-col gap-1 items-center">
       <div
         ref={anchorRef}
         className={cn(
@@ -2298,10 +2302,7 @@ const LiveKitControls = ({
         activeLabel: "Camera options",
         active: showCameraOn,
         menuId: "cam",
-        disabled: isStartingMedia || isAudioOnly,
-        disabledReason: isAudioOnly
-          ? "The host made this call audio-only"
-          : undefined,
+        disabled: isStartingMedia,
         anchorRef: setCameraAnchor,
       })}
       {/* Mobile hosts still need the call options to open the teleprompter. */}

@@ -105,8 +105,8 @@ const RecordingSettings = ({
       <div className={cardClassName}>
         <h3 className={headingClassName}>Recording mode</h3>
         <p className={descriptionClassName}>
-          Audio-only recordings skip video capture and produce lossless WAV and
-          MP3 downloads.
+          In audio-only mode, you can see each other on camera while recording
+          just the audio. Download a lossless WAV or an MP3.
         </p>
         <div
           className={cn(

@@ -44,7 +44,6 @@ import {
 } from "@/lib/cameraBackgrounds";
 import LowLightBadge from "../ui/LowLightBadge";
 import BackgroundOptionsGrid from "./BackgroundOptions";
-import { useIsAudioOnlyCall } from "./AudioOnlyMode";
 
 // Turning the camera on in a call goes through a preview first, so nobody is
 // put on screen before they've checked framing, lighting and which camera is
@@ -118,9 +117,6 @@ export const CameraPreviewProvider = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [anchor, setCameraAnchor] = useState<HTMLElement | null>(null);
-  // Audio-only calls keep cameras off, so the preview never shows.
-  const isAudioOnly = useIsAudioOnlyCall();
-  if (isAudioOnly && isOpen) setIsOpen(false);
   const toggleCameraPreview = useCallback(() => setIsOpen((open) => !open), []);
   const openCameraPreview = useCallback(() => setIsOpen(true), []);
   const value = useMemo(
@@ -131,7 +127,7 @@ export const CameraPreviewProvider = ({
   return (
     <CameraPreviewContext.Provider value={value}>
       {children}
-      {isOpen && !isAudioOnly && (
+      {isOpen && (
         <CameraPreviewDialog anchor={anchor} onClose={() => setIsOpen(false)} />
       )}
     </CameraPreviewContext.Provider>

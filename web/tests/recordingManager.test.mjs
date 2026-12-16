@@ -253,12 +253,14 @@ async function recordTake(t, { recordingMode, withCamera, joinsLate = false }) {
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(RecordingParticipant)));
+    assert.equal(manager.activeRecordingMode, joinsLate ? recordingMode : null);
     if (joinsLate)
       assert.equal(manager.recordingState, "recording", manager.error);
     await act(async () =>
       fixture.socket.emit("recording-started", fixture.take),
     );
     assert.equal(manager.recordingState, "recording", manager.error);
+    assert.equal(manager.activeRecordingMode, recordingMode);
     await act(async () => fixture.emitPcm(0));
 
     for (const [sequenceNumber, tracks] of [
@@ -279,6 +281,7 @@ async function recordTake(t, { recordingMode, withCamera, joinsLate = false }) {
       fixture.socket.emit("recording-stopped", fixture.take.sessionId),
     );
     assert.equal(manager.recordingState, "complete", manager.error);
+    assert.equal(manager.activeRecordingMode, null);
     return fixture;
   } finally {
     await act(async () => root.unmount());

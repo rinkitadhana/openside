@@ -83,7 +83,6 @@ import Switch from "@/components/shared/ui/switch";
 import BackgroundOptionsGrid from "./BackgroundOptions";
 import LowLightBadge from "../ui/LowLightBadge";
 import { useLowLight } from "@/hooks/useLowLight";
-import { useIsAudioOnlyCall } from "./AudioOnlyMode";
 import { useRecordingContext } from "../recording/RecordingProvider";
 
 export type SettingsTab = "general" | "audio" | "video" | "recording";
@@ -202,7 +201,6 @@ const CallSettingsDialog = ({
   const { data: space } = useGetSpaceByJoinCode(roomCode);
   // Recording preferences live on the account - guests don't have one.
   const tabs = user ? TABS : TABS.filter((item) => item.id !== "recording");
-  const isAudioOnly = useIsAudioOnlyCall();
   // Settings are snapshotted per recording - changing them mid-recording
   // would leave participants capturing with mismatched settings.
   const { recordingState, draftTranscriptAllowed, draftTranscriptRequested, setDraftTranscriptRequested } = useRecordingContext();
@@ -755,36 +753,22 @@ const CallSettingsDialog = ({
                 <span className="flex size-14 items-center justify-center rounded-full bg-primary-hover text-foreground/55">
                   <FiVideoOff className="size-6" />
                 </span>
-                {isAudioOnly ? (
-                  <div>
-                    <p className="text-sm font-medium text-foreground">
-                      This call is audio-only
-                    </p>
-                    <p className="mt-0.5 max-w-[280px] text-xs leading-5 text-foreground/55">
-                      The host turned cameras off. You can still pick a camera
-                      and background for later.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div>
-                      <p className="text-sm font-medium text-foreground">
-                        Your camera is off
-                      </p>
-                      <p className="mt-0.5 text-xs text-foreground/55">
-                        Turn it on to see how you look.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onTurnOnCamera}
-                      className="flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-85"
-                    >
-                      <FiVideo className="size-4" />
-                      Turn on camera
-                    </button>
-                  </>
-                )}
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    Your camera is off
+                  </p>
+                  <p className="mt-0.5 text-xs text-foreground/55">
+                    Turn it on to see how you look.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onTurnOnCamera}
+                  className="flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-85"
+                >
+                  <FiVideo className="size-4" />
+                  Turn on camera
+                </button>
               </div>
             )}
           </div>
