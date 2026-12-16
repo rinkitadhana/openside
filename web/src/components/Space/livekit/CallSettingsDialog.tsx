@@ -51,6 +51,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/shared/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { callAudioProcessing } from "@/lib/callAudioProcessing";
+import { toast } from "@/lib/toast";
 import {
   applyAudioOutput,
   canSelectAudioOutput,
@@ -118,30 +120,27 @@ interface CallSettingsDialogProps {
   onClose: () => void;
 }
 
-// Echo cancellation only takes effect on a fresh capture, so re-open the live
-// mic with the new setting (same device). Future captures pick it up from the
-// room defaults.
-const applyEchoCancellation = async (room: Room, echoCancellation: boolean) => {
-  room.options.audioCaptureDefaults = {
+const applyMicProcessing = async (
+  room: Room,
+  processing: ReturnType<typeof callAudioProcessing>,
+) => {
+  const defaults = {
     ...room.options.audioCaptureDefaults,
-    echoCancellation,
+    ...processing,
   };
   const micTrack = room.localParticipant.getTrackPublication(
     Track.Source.Microphone,
   )?.track;
-  if (!(micTrack instanceof LocalAudioTrack)) return;
-
-  const deviceId = micTrack.mediaStreamTrack.getSettings().deviceId;
-  const wasMuted = micTrack.isMuted;
-  await micTrack.restartTrack({
-    ...room.options.audioCaptureDefaults,
-    // Without a device id LiveKit restarts with bare `audio: true`, dropping
-    // every other constraint - so always name one.
-    deviceId: deviceId ? { exact: deviceId } : "default",
-    echoCancellation,
-  });
-  // A restart hands back an enabled track; a muted mic must stay silent.
-  if (wasMuted) micTrack.mediaStreamTrack.enabled = false;
+  if (micTrack instanceof LocalAudioTrack) {
+    const activeId = micTrack.mediaStreamTrack.getSettings().deviceId;
+    // A device selected while muted can differ from the current track.
+    await micTrack.restartTrack({
+      ...defaults,
+      deviceId: micTrack.constraints.deviceId ?? (activeId ? { exact: activeId } : "default"),
+    });
+    if (micTrack.isMuted) micTrack.mediaStreamTrack.enabled = false;
+  }
+  room.options.audioCaptureDefaults = defaults;
 };
 
 // Live input level (0-100) of a mic track, for the meter.
@@ -347,20 +346,21 @@ const CallSettingsDialog = ({
   const [isApplyingHeadphones, setIsApplyingHeadphones] = useState(false);
   const setHeadphones = async (next: boolean) => {
     if (next === usingHeadphones || isApplyingHeadphones) return;
-    onHeadphonesChange(next);
+    setIsApplyingHeadphones(true);
+    try {
+      await applyMicProcessing(room, callAudioProcessing(next, isHost ? user : undefined));
+      onHeadphonesChange(next);
+    } catch {
+      toast.error("Couldn't change microphone settings. Check your microphone and try again.");
+      return;
+    } finally {
+      setIsApplyingHeadphones(false);
+    }
     try {
       // Pre-join reads the same key, so the answer carries over.
       localStorage.setItem("prejoin-headphones", next ? "1" : "0");
     } catch {
       // Ignore storage failures.
-    }
-    setIsApplyingHeadphones(true);
-    try {
-      await applyEchoCancellation(room, !next);
-    } catch (error) {
-      console.error("Unable to update echo cancellation:", error);
-    } finally {
-      setIsApplyingHeadphones(false);
     }
   };
 

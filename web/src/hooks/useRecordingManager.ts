@@ -929,6 +929,7 @@ export default function useRecordingManager(
       void pcmRef.current.switchDevice({
         audioId: mic.getSettings().deviceId,
         callTrack: mic,
+        echoCancellation: recordingEchoCancellationRef.current,
       });
     }
     if (data.recordingMode === "AUDIO_ONLY") setError(null);

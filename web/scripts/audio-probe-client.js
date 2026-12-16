@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import usePcmCapture from "../src/hooks/usePcmCapture";
 import useLocalRecording from "../src/hooks/useLocalRecording";
+import { callAudioProcessing } from "../src/lib/callAudioProcessing";
 
 async function encode(blob) {
   const reader = new FileReader();
@@ -15,8 +16,8 @@ async function encode(blob) {
 }
 
 window.capture = async ({ duration, mode }) => {
-  const echoCancellation = mode === "speakers";
-  const processed = mode !== "control";
+  const audio = callAudioProcessing(mode !== "speakers");
+  const { echoCancellation } = audio;
   const pcm = [],
     video = [],
     chunks = [],
@@ -51,11 +52,14 @@ window.capture = async ({ duration, mode }) => {
     return stream;
   };
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation,
-      noiseSuppression: processed,
-      autoGainControl: processed,
-    },
+    audio:
+      mode === "legacy"
+        ? {
+            echoCancellation: false,
+            noiseSuppression: true,
+            autoGainControl: true,
+          }
+        : audio,
     video: { width: 320, height: 180 },
   });
   const [callTrack] = stream.getAudioTracks();

@@ -65,7 +65,7 @@ const server = createServer((req, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 server.unref();
-for (const mode of ["headphones", "control", "speakers", "clone"]) {
+for (const mode of ["legacy", "headphones", "speakers", "clone"]) {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
     args: [
@@ -86,6 +86,13 @@ for (const mode of ["headphones", "control", "speakers", "clone"]) {
       { duration, mode },
     );
     assert.equal(settings.length, mode === "clone" ? 1 : 2);
+    if (mode !== "legacy") {
+      for (const { actual } of settings) {
+        assert.equal(actual.echoCancellation, mode === "speakers");
+        assert.equal(actual.noiseSuppression, false);
+        assert.equal(actual.autoGainControl, false);
+      }
+    }
     const path = (name) => file(mode + "-" + name);
     writeFileSync(
       path("capture.json"),

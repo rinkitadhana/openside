@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { RiMicLine, RiMicOffLine, RiVolumeUpLine } from "react-icons/ri";
@@ -22,6 +22,7 @@ import UserMedia from "./UserMedia";
 import LowLightBadge from "./ui/LowLightBadge";
 import { useLowLight } from "@/hooks/useLowLight";
 import { installCallSoundsWarmup } from "@/lib/callSounds";
+import { callAudioProcessing } from "@/lib/callAudioProcessing";
 import UserAvatar from "./ui/UserAvatar";
 import EditableSpaceTitle from "./ui/EditableSpaceTitle";
 import AppLoader from "@/components/shared/AppLoader";
@@ -113,12 +114,18 @@ const PreJoinScreen = ({
   );
   const [isTestingMic, setIsTestingMic] = useState(false);
   const [isTestingSpeaker, setIsTestingSpeaker] = useState(false);
-  // With headphones there's no acoustic path back to the mic, so echo
-  // cancellation would only chew on the loopback (the "voice cuts out"
-  // problem). On speakers it must stay on or the mic test feeds back.
   const [usingHeadphones, setUsingHeadphones] = useState(
     () => localStorage.getItem("prejoin-headphones") === "1",
   );
+  const hostPreferences =
+    user?.id === (spaceData?.host?.id ?? spaceData?.hostId) ? user : undefined;
+  const { echoCancellation, noiseSuppression, autoGainControl } =
+    callAudioProcessing(usingHeadphones, hostPreferences);
+  const audioProcessing = useMemo(
+    () => ({ echoCancellation, noiseSuppression, autoGainControl }),
+    [echoCancellation, noiseSuppression, autoGainControl],
+  );
+  const previewAudioProcessingRef = useRef<typeof audioProcessing | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   // Monotonic token: each acquireStream call claims one, and only the latest
   // call is allowed to apply its result. Prevents concurrent acquisitions (e.g.
@@ -127,9 +134,19 @@ const PreJoinScreen = ({
   const acquireTokenRef = useRef(0);
   const testAudioRef = useRef<HTMLAudioElement>(null);
   const speakerTestAudioRef = useRef<HTMLAudioElement>(null);
-  // Dedicated capture for the loopback test (echo cancellation off), separate
-  // from the processed preview stream.
+  const micTestTokenRef = useRef(0);
   const micTestStreamRef = useRef<MediaStream | null>(null);
+  const stopMicTest = useCallback(() => {
+    micTestTokenRef.current += 1;
+    const audioEl = testAudioRef.current;
+    if (audioEl) {
+      audioEl.pause();
+      audioEl.srcObject = null;
+    }
+    micTestStreamRef.current?.getTracks().forEach((track) => track.stop());
+    micTestStreamRef.current = null;
+    setIsTestingMic(false);
+  }, []);
   // Set once the preview stream is handed to the call, so unmount doesn't stop it.
   const handedOffRef = useRef(false);
   const resizeRef = useRef<{
@@ -190,17 +207,15 @@ const PreJoinScreen = ({
 
     try {
       setIsLoading(true);
+      stopMicTest();
 
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
 
-      // Capture with the browser's default processing (echo cancellation,
-      // noise suppression, auto gain) - that's what the call itself publishes,
-      // so the mic test sounds like what others actually hear, and the
-      // loopback can't feed back through speakers.
-      const audioConstraints: MediaTrackConstraints | boolean = audioId
-        ? { deviceId: { exact: audioId } }
-        : true;
+      const audioConstraints: MediaTrackConstraints = {
+        ...audioProcessing,
+        deviceId: audioId ? { exact: audioId } : { ideal: "default" },
+      };
       const videoConstraints: MediaTrackConstraints = {
         ...(videoId ? { deviceId: { exact: videoId } } : {}),
         width: { ideal: 3840 },
@@ -244,7 +259,7 @@ const PreJoinScreen = ({
         if (errorName === "OverconstrainedError" && (audioId || videoId)) {
           mediaStream = await navigator.mediaDevices.getUserMedia({
             video: !cameraBlocked,
-            audio: !micBlocked,
+            audio: micBlocked ? false : { ...audioProcessing, deviceId: { ideal: "default" } },
           });
         } else if (errorName === "NotFoundError") {
           // A machine missing one kind (commonly: desktop with a mic but no
@@ -275,6 +290,7 @@ const PreJoinScreen = ({
       }
 
       streamRef.current = mediaStream;
+      previewAudioProcessingRef.current = audioProcessing;
       setStream(mediaStream);
 
       const videoTracks = mediaStream.getVideoTracks();
@@ -344,11 +360,60 @@ const PreJoinScreen = ({
         streamRef.current?.getTracks().forEach((track) => track.stop());
       }
       streamRef.current = null;
-      micTestStreamRef.current?.getTracks().forEach((track) => track.stop());
-      micTestStreamRef.current = null;
+      stopMicTest();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (
+      !stream ||
+      streamRef.current !== stream ||
+      previewAudioProcessingRef.current === audioProcessing
+    ) {
+      return;
+    }
+
+    stopMicTest();
+    const oldTrack = stream.getAudioTracks()[0];
+    if (!oldTrack) return;
+    const deviceId = oldTrack.getSettings().deviceId;
+    // Keep its enabled state available to the mute control during the swap.
+    oldTrack.stop();
+    let cancelled = false;
+    const isCurrent = () =>
+      !cancelled && !handedOffRef.current && streamRef.current === stream;
+
+    void navigator.mediaDevices
+      .getUserMedia({
+        audio: {
+          ...audioProcessing,
+          deviceId: deviceId ? { exact: deviceId } : { ideal: "default" },
+        },
+      })
+      .then((replacement) => {
+        if (!isCurrent()) {
+          replacement.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const track = replacement.getAudioTracks()[0];
+        if (!track) return;
+        track.enabled = oldTrack.enabled;
+        const updated = new MediaStream([...stream.getVideoTracks(), track]);
+        streamRef.current = updated;
+        previewAudioProcessingRef.current = audioProcessing;
+        setStream(updated);
+      })
+      .catch((error) => {
+        if (!isCurrent()) return;
+        stream.removeTrack(oldTrack);
+        console.error("Unable to update preview microphone:", error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [audioProcessing, stopMicTest, stream]);
 
   // Keep the device lists in sync when a mic/camera is plugged in or removed,
   // so newly connected devices show up without reloading the page.
@@ -428,20 +493,12 @@ const PreJoinScreen = ({
     setAudioEnabled((prev) => !prev);
   };
 
-  const stopMicTestStream = () => {
-    micTestStreamRef.current?.getTracks().forEach((track) => track.stop());
-    micTestStreamRef.current = null;
-  };
-
   const toggleMicTest = async () => {
     const audioEl = testAudioRef.current;
     if (!audioEl) return;
 
     if (isTestingMic) {
-      audioEl.pause();
-      audioEl.srcObject = null;
-      stopMicTestStream();
-      setIsTestingMic(false);
+      stopMicTest();
       return;
     }
 
@@ -452,28 +509,29 @@ const PreJoinScreen = ({
       track.enabled = true;
     });
 
+    stopMicTest();
+    const token = micTestTokenRef.current;
     try {
-      // Echo cancellation follows the headphones toggle. Headphones: EC off -
-      // the AEC uses the page's audio output as its echo reference, and during
-      // loopback that output is your own delayed voice, so it gets gated and
-      // garbled. Speakers: EC on - without it the loopback feeds back and
-      // howls. NS + AGC always stay on so the test sounds like the call.
       const testStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           ...(selectedAudioId ? { deviceId: { exact: selectedAudioId } } : {}),
-          echoCancellation: !usingHeadphones,
-          noiseSuppression: true,
-          autoGainControl: true,
+          ...audioProcessing,
         },
       });
+      if (token !== micTestTokenRef.current) {
+        testStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       micTestStreamRef.current = testStream;
       audioEl.srcObject = testStream;
       audioEl.muted = false;
       await applyAudioOutput(audioEl, selectedSpeakerId);
+      if (token !== micTestTokenRef.current) return;
       await audioEl.play();
-      setIsTestingMic(true);
+      if (token === micTestTokenRef.current) setIsTestingMic(true);
     } catch (error) {
-      stopMicTestStream();
+      if (token !== micTestTokenRef.current) return;
+      stopMicTest();
       console.error("Unable to start mic test:", error);
     }
   };
@@ -482,17 +540,7 @@ const PreJoinScreen = ({
     if (next === usingHeadphones) return;
     setUsingHeadphones(next);
     localStorage.setItem("prejoin-headphones", next ? "1" : "0");
-    // The constraint only applies to a fresh capture - stop a running test so
-    // the next start picks up the new echo-cancellation setting.
-    if (isTestingMic) {
-      const audioEl = testAudioRef.current;
-      if (audioEl) {
-        audioEl.pause();
-        audioEl.srcObject = null;
-      }
-      stopMicTestStream();
-      setIsTestingMic(false);
-    }
+    stopMicTest();
   };
 
   const toggleSpeakerTest = async () => {
@@ -552,16 +600,6 @@ const PreJoinScreen = ({
     resizeRef.current = null;
     event.currentTarget.releasePointerCapture(event.pointerId);
   };
-
-  useEffect(() => {
-    if (testAudioRef.current) {
-      testAudioRef.current.pause();
-      testAudioRef.current.srcObject = null;
-    }
-    micTestStreamRef.current?.getTracks().forEach((track) => track.stop());
-    micTestStreamRef.current = null;
-    setIsTestingMic(false);
-  }, [stream]);
 
   useEffect(() => {
     const handleWindowResize = () => {
@@ -641,7 +679,7 @@ const PreJoinScreen = ({
             name: name.trim(),
             avatar: user?.avatar ?? undefined,
             audioDeviceId: selectedAudioId || undefined,
-            echoCancellation: !usingHeadphones,
+            echoCancellation,
             videoDeviceId: selectedVideoId || undefined,
             audioOutputDeviceId: selectedSpeakerId || undefined,
             livekit: data.livekit,

@@ -342,8 +342,8 @@ const RecordingSettings = ({
       <div className={cardClassName}>
         <h3 className={headingClassName}>Noise reduction</h3>
         <p className={descriptionClassName}>
-          These controls affect only the recorded PCM master, not your live
-          call.
+          These settings apply to the WAV recording and your microphone when
+          you join a call. Speakers also use echo cancellation.
         </p>
         <div className={cn("flex flex-col gap-4", isCall ? "mt-3" : "mt-4")}>
           {[

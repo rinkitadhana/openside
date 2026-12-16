@@ -2,19 +2,15 @@
  * HOOK: usePcmCapture
  *
  * PURPOSE:
- * Captures a TRUE lossless raw-PCM copy of the microphone, in parallel with (and
- * completely separate from) the combined MediaRecorder video track and LiveKit's
- * live call. The combined recorder's audio is lossy Opus; this path taps the raw
+ * Captures microphone PCM alongside the combined MediaRecorder track. It taps
  * Float32 samples straight off the mic via an AudioWorklet, quantizes them to
  * 24-bit signed little-endian, and emits headerless raw-PCM chunks. A proper WAV
  * header is added server-side at finalization.
  *
  * WHY A DEDICATED getUserMedia:
- * LiveKit's mic stream runs the browser DSP chain (echo cancellation, noise
- * suppression, AGC) which is destructive - great for a call, wrong for a master.
- * We open our OWN stream on the same device with all DSP OFF so the samples are
- * pristine. Nothing is ever audible: the graph ends in a muted gain node (it
- * keeps the worklet pulled even while no mic is connected).
+ * A separate stream requests the session's processing settings. Browsers can
+ * share processing between tracks or ignore constraints on a second capture.
+ * The graph ends in a muted gain node to keep the worklet running.
  *
  * The capture follows the call: muting the call mic silences this track too
  * (`setMuted`), and switching mics in the call moves it to the new device
@@ -69,7 +65,7 @@ interface UsePcmCaptureOptions {
 
 interface PcmSource {
   audioId?: string;
-  /** The call's mic track (iOS: cloned instead of opening a second capture). */
+  echoCancellation?: boolean;
   callTrack?: MediaStreamTrack | null;
 }
 
@@ -77,7 +73,6 @@ interface PcmCaptureStartOptions extends PcmSource {
   sampleRate?: 44100 | 48000;
   noiseSuppression?: boolean;
   autoGainControl?: boolean;
-  echoCancellation?: boolean;
   /** performance.now() instant chunk start times are measured from. */
   timeOrigin?: number;
   /** Recording-time clock (performance.now() minus paused time). */
@@ -282,16 +277,16 @@ export default function usePcmCapture({
     flush();
   }, [flush, splitAtBreak]);
 
-  /** Open the capture for a source: the call track's clone on iOS, otherwise
-   *  our own DSP-free stream on the same device. */
   const openStream = useCallback(
     async (source: PcmSource): Promise<MediaStream> => {
-      if (isIos() && source.callTrack && source.callTrack.readyState === "live") {
-        return new MediaStream([source.callTrack.clone()]);
+      const call = source.callTrack;
+      if (isIos() && call?.readyState === "live") {
+        return new MediaStream([call.clone()]);
       }
       return navigator.mediaDevices.getUserMedia({
         audio: {
           ...constraintsRef.current,
+          echoCancellation: source.echoCancellation ?? false,
           ...(source.audioId ? { deviceId: { exact: source.audioId } } : {}),
         },
       });
@@ -357,8 +352,6 @@ export default function usePcmCapture({
       publishCaptureState("starting");
 
       try {
-        // The PCM master owns its own DSP controls, completely separate from
-        // LiveKit's call stream. Defaults remain DSP-off for a pristine master.
         constraintsRef.current = {
           echoCancellation: options.echoCancellation ?? false,
           noiseSuppression: options.noiseSuppression ?? false,
@@ -509,7 +502,12 @@ export default function usePcmCapture({
       if (!runningRef.current || !ctx || !nodeRef.current) return;
       // A processed call track (noise filter) reports no device - keep the
       // mic we have rather than falling back to the system default.
-      if (!isIos() && (!source.audioId || source.audioId === deviceIdRef.current)) {
+      if (
+        !isIos() &&
+        (!source.audioId ||
+          (source.audioId === deviceIdRef.current &&
+            source.echoCancellation === constraintsRef.current.echoCancellation))
+      ) {
         return;
       }
       try {
@@ -519,6 +517,7 @@ export default function usePcmCapture({
           return;
         }
         deviceIdRef.current = source.audioId;
+        constraintsRef.current.echoCancellation = source.echoCancellation;
         connectStream(stream);
       } catch (error) {
         // Keep recording the previous device rather than nothing.
