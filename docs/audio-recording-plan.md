@@ -17,9 +17,30 @@ Ask for approval before each milestone. Verify, commit, and push each approved c
 
 ## M3. Reproduce the voice quality problem
 
-- [ ] Start from main or the completed M2 branch. Add a repeatable test under web for usePcmCapture.ts and useRecordingManager.ts. Trace finalization-service.ts and download-service.ts in core.
-- [ ] Play a known speech sample through the same input. Log actual mic settings and compare the live track, PCM, downloaded WAV, and video audio at matched loudness. Check iOS separately because it clones the call track.
-- [ ] Establish a main baseline for missing samples, clipping, and duration. Verify the test detects an injected gap. Identify the first audible change before choosing M4. A Riverside comparison requires matched source material.
+- [x] Exercise usePcmCapture and useLocalRecording with synthetic speech on the M2 branch. Compare the call, PCM, local WAV, MP3 and video audio. Verify the comparison detects an injected 100 ms gap.
+- [x] Trace useRecordingManager, finalization-service and download-service. Compare the requested and actual microphone settings before encoding.
+- [ ] Verify a real session download, physical microphone, iOS Safari and a matched Riverside sample. The browser test covers the clone branch in Chromium only.
+
+### Repeat the local comparison
+
+Use Node 22.15 or newer, the installed web dependencies, FFmpeg on PATH and Playwright with Chromium. Install Playwright in a separate directory and set NODE_PATH to its node_modules directory if it is unavailable locally. Set CHROMIUM_PATH to use an existing Chromium executable.
+
+Run these commands at the repository root with a 5 to 28 second speech clip.
+
+```sh
+node --test web/tests/audioComparison.test.mjs web/tests/recordingManager.test.mjs
+node web/scripts/audio-probe.mjs speech.wav
+```
+
+The script prints a temporary directory. It keeps the speech and simulated camera files there. The browser uses a fake microphone and camera. It runs the real recording hooks and worklet, then applies the WAV and MP3 encoding commands locally. It skips LiveKit transport, cloud storage and the server timeline. The video sample comes from the browser recorder before server processing.
+
+Compare input.wav with the files ending in -matched.wav. The probe aligns 10 ms energy frames within one second and matches RMS gain over source frames above -40 dBFS. It counts near-silent frames below -80 dBFS during active speech and full-scale samples before gain matching. These checks can miss short dropouts. They do not rate perceived quality.
+
+### Findings on Windows Chromium
+
+With the same synthesized speech, the headphone call requested suppression and automatic gain. The separate PCM request disabled both, but Chromium reported both enabled. The WAV contained the same 27 full-scale samples as the call. Turning both processors off at call acquisition removed the mismatch and the full-scale samples. The PCM survived WAV wrapping byte for byte. The video recorder used the processed call track. In the speaker case, Chromium reported echo cancellation off on the PCM track despite the request to enable it. Verify speaker echo separately.
+
+For M4, align headphone capture settings when opening the microphone, including pre-join and device changes. Preserve speaker echo protection and explicit processing choices. Repeat the probe with the updated call constraints. The probe mirrors the call settings in audio-probe-client.js because it bypasses room setup.
 
 ## M4. Correct the first confirmed loss
 
