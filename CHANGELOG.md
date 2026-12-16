@@ -1,5 +1,17 @@
 # Openside changelog
 
+## [v1.2.0](https://github.com/rinkitadhana/openside/releases/tag/v1.2.0) — 2026-12-16
+
+### New features
+
+- feat: show recent releases on the homepage and simplify Self-host pricing (#36)
+
+### Bug fixes
+
+- fix(recording): allow live cameras during audio-only takes and preserve microphone settings (#39)
+- fix: align Pro and Self-host feature lists across pricing cards (#37)
+[All changes since v1.1.0](https://github.com/rinkitadhana/openside/compare/v1.1.0...5e544c54f491ca53e3edd70b4c41849e78574993)
+
 ## [v1.1.0](https://github.com/rinkitadhana/openside/releases/tag/v1.1.0) — 2026-12-13
 
 ### Self-host is included with Pro
