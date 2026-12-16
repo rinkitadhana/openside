@@ -33,15 +33,21 @@ function escapeText(value: string): string {
 
 // Lines longer than 75 octets must be folded with CRLF + a leading space.
 function foldLine(line: string): string {
-	if (line.length <= 75) return line;
+	if (Buffer.byteLength(line, "utf8") <= 75) return line;
 	const chunks: string[] = [];
-	let remaining = line;
-	chunks.push(remaining.slice(0, 75));
-	remaining = remaining.slice(75);
-	while (remaining.length > 0) {
-		chunks.push(` ${remaining.slice(0, 74)}`);
-		remaining = remaining.slice(74);
+	let current = "";
+	let octets = 0;
+	for (const character of line) {
+		const size = Buffer.byteLength(character, "utf8");
+		if (octets + size > 75) {
+			chunks.push(current);
+			current = " ";
+			octets = 1;
+		}
+		current += character;
+		octets += size;
 	}
+	chunks.push(current);
 	return chunks.join("\r\n");
 }
 

@@ -31,6 +31,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: core/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx --test src/lib/ics.test.ts
       - run: pnpm db:generate
       - run: pnpm lint
       - run: pnpm exec tsc --noEmit
