@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+
+// Run with POLAR_TEST_DATABASE_URL pointing to a migrated local test database.
+const url = new URL(process.env.POLAR_TEST_DATABASE_URL ?? "");
+assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+assert.ok(url.pathname.endsWith("_test") && !url.search);
+process.env.DATABASE_URL = url.href;
+process.env.POLAR_TOPUP_5H_PRODUCT_ID = "test-five-hours";
+process.env.POLAR_SELFHOST_PRODUCT_ID = "test-license";
+
+const { prisma } = await import("../src/db/index.ts");
+const { processPolarWebhook } = await import(
+	"../src/services/polar-service.ts"
+);
+after(() => prisma.$disconnect());
+
+function buyer() {
+	const id = randomUUID();
+	return {
+		id,
+		name: "Test buyer",
+		clerkId: id,
+		email: `${id}@example.invalid`,
+	};
+}
+
+function purchase(userId: string, product = "test-five-hours") {
+	return {
+		type: "order.paid",
+		data: { id: randomUUID(), product_id: product, metadata: { userId } },
+	};
+}
+
+test("a failed credit can be retried with the same delivery ID", async () => {
+	const user = buyer();
+	const event = purchase(user.id);
+	const delivery = randomUUID();
+	// PostgreSQL rejects the increment at the signed integer limit.
+	await prisma.user.create({ data: { ...user, topUpSeconds: 2_147_483_647 } });
+	const deliver = () => processPolarWebhook(delivery, event);
+	await assert.rejects(
+		deliver,
+		/integer out of range|numeric value out of range/i,
+	);
+	await prisma.user.update({
+		where: { id: user.id },
+		data: { topUpSeconds: 0 },
+	});
+	assert.equal(await deliver(), true);
+	assert.equal(await deliver(), false);
+	const updated = await prisma.user.findUniqueOrThrow({
+		where: { id: user.id },
+	});
+	assert.equal(updated.topUpSeconds, 18_000);
+	assert.equal(
+		await prisma.processedWebhookEvent.count({ where: { id: delivery } }),
+		1,
+	);
+});
