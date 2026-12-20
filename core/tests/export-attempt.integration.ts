@@ -102,5 +102,27 @@ test("cancellation during upload discards the private object", async (t) => {
 	await assert.rejects(render.finish(), ExportCanceledError);
 	assert.equal(files.size, 0);
 	assert.equal((await read()).status, "CANCELED");
+	assert.equal((await read()).renderToken, null);
 	assert.equal(await claimExport(id), null);
+});
+
+test("a retry owns a fresh claim after a failed render", async (t) => {
+	const { id, read, sessionId } = await fixture(t);
+	const first = await claimExport(id);
+	assert.ok(first);
+	const token = (await read()).renderToken;
+	assert.ok(token);
+	await first.fail(new Error("first failure"));
+	assert.equal((await read()).status, "FAILED");
+	const retry = await claimExport(id);
+	assert.ok(retry);
+	const row = await read();
+	assert.ok(row.renderToken);
+	assert.notEqual(row.renderToken, token);
+	assert.equal(row.finishedAt, null);
+	assert.equal(row.error, null);
+	await first.fail(new Error("late failure"));
+	await retry.check();
+	await retry.fail(new Error("last failure"));
+	assert.equal(await cancelOrDeleteExport(sessionId, id), "deleted");
 });
