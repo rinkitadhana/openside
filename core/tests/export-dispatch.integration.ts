@@ -25,10 +25,8 @@ test(
 	async (t) => {
 		const connection = new IORedis(redis, { maxRetriesPerRequest: null });
 		const queue = new Queue(EXPORT_QUEUE, { connection });
-		let worker: Worker | undefined;
 		const ids: string[] = [];
 		t.after(async () => {
-			await worker?.close();
 			for (const id of ids) await queue.remove(`export-${id}`);
 			await queue.close();
 			connection.disconnect();
@@ -82,7 +80,7 @@ test(
 		);
 
 		const rendered: string[] = [];
-		worker = new Worker(
+		const worker = new Worker(
 			EXPORT_QUEUE,
 			async (job) => {
 				rendered.push(job.data.exportId);
@@ -93,11 +91,14 @@ test(
 			},
 			{ connection },
 		);
-		t.after(() => worker.close());
-		await t.waitFor(
-			async () => assert.equal(await queue.getCompletedCount(), 2),
-			{ timeout: 5000 },
-		);
+		try {
+			await t.waitFor(
+				async () => assert.equal(await queue.getCompletedCount(), 2),
+				{ timeout: 5000 },
+			);
+		} finally {
+			await worker.close();
+		}
 		assert.deepEqual(rendered.sort(), ids.slice().sort());
 		assert.equal(await enqueueExport(lost.id), "failed");
 		assert.equal(await queue.count(), 0);
@@ -108,6 +109,15 @@ test(
 		});
 		assert.equal(row.status, "FAILED");
 		assert.ok(row.finishedAt);
+		const { renderExport } = await import(
+			"../src/services/editor-export-service.ts"
+		);
+		await renderExport(expired.id);
+		const afterLateDelivery = await prisma.editExport.findUniqueOrThrow({
+			where: { id: expired.id },
+		});
+		assert.equal(afterLateDelivery.startedAt, null);
+		assert.equal(afterLateDelivery.status, "FAILED");
 		assert.equal(
 			await prisma.editExport.count({
 				where: { editId: edit.id, status: "QUEUED" },
