@@ -14,6 +14,41 @@ const { sweepActiveRecordingUsage } = await import(
 );
 after(() => prisma.$disconnect());
 
+test("concurrent sweeps share a pass and wrap after deletions and new arrivals", async (t) => {
+	const { nextRecordingPage } = await import(
+		"../src/services/recording-sweep-service.ts"
+	);
+	const prefix = randomUUID();
+	const name = "active-usage";
+	const where = { id: { startsWith: prefix } };
+	const insert = (...numbers: number[]) =>
+		prisma.recordingSession.createMany({
+			data: numbers.map((i) => ({
+				id: `${prefix}-${i}`,
+				spaceRecordingSessionId: randomUUID(),
+				source: "SCREEN_RECORDER" as const,
+			})),
+		});
+	const page = async () =>
+		(await nextRecordingPage(name, where, 2)).map((row) => row.id.slice(-1));
+	await prisma.recordingSweepCursor.deleteMany({ where: { name } });
+	t.after(async () => {
+		await prisma.recordingSession.deleteMany({ where });
+		await prisma.recordingSweepCursor.deleteMany({ where: { name } });
+	});
+	await insert(1, 2, 3, 4, 5);
+	const pages = await Promise.all([page(), page()]);
+	assert.deepEqual(pages.flat().sort(), ["1", "2", "3", "4"]);
+	await prisma.recordingSession.delete({ where: { id: `${prefix}-4` } });
+	await insert(0, 6, 7);
+	assert.deepEqual(await page(), ["5"]);
+	assert.deepEqual(await page(), ["0", "1"]);
+	await prisma.recordingSession.deleteMany({
+		where: { AND: [where, { id: { gt: `${prefix}-1` } }] },
+	});
+	assert.deepEqual(await page(), ["0", "1"]);
+});
+
 test("metering reaches take 201 while the first 200 remain active", async (t) => {
 	const id = randomUUID();
 	const now = Date.now();

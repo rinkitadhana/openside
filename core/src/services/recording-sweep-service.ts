@@ -37,12 +37,13 @@ export function nextRecordingPage(
 		if (rows.length > limit) {
 			rows.pop();
 			// Bound this pass so a continuous stream of new IDs cannot delay wraparound.
-			throughId ??= (
-				await tx.recordingSession.findFirstOrThrow({
-					orderBy: { id: "desc" },
-					select: { id: true },
-				})
-			).id;
+			throughId ??=
+				(
+					await tx.recordingSession.findFirst({
+						orderBy: { id: "desc" },
+						select: { id: true },
+					})
+				)?.id ?? null;
 			await tx.recordingSweepCursor.update({
 				where: { name },
 				data: { afterId: rows.at(-1)?.id, throughId },
