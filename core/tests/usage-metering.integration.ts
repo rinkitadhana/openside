@@ -12,6 +12,8 @@ process.env.DATABASE_URL = url.href;
 const { prisma } = await import("../src/db/index.ts");
 const {
 	heartbeatSession,
+	pauseSessionMetering,
+	resumeSessionMetering,
 	sweepActiveRecordingUsage,
 	reconcileRecordedSeconds,
 } = await import("../src/services/usage-service.ts");
@@ -109,3 +111,68 @@ for (const active of [true, false]) {
 		});
 	}
 }
+
+test("a paused take spends no credit until recording resumes", async (t) => {
+	const id = await fixture(t, true);
+	await pauseSessionMetering(id);
+	const paused = await balances(id);
+	assert.deepEqual(paused, {
+		metered: 60,
+		used: 72_040,
+		topUp: 60,
+		clock: new Date(now),
+	});
+	t.mock.timers.tick(120_000);
+	await Promise.all([heartbeatSession(id), sweepActiveRecordingUsage()]);
+	assert.deepEqual(await balances(id), paused);
+	await resumeSessionMetering(id);
+	t.mock.timers.tick(5_000);
+	await Promise.all([heartbeatSession(id), sweepActiveRecordingUsage()]);
+	assert.deepEqual(await balances(id), {
+		metered: 65,
+		used: 72_045,
+		topUp: 55,
+		clock: new Date(now + 125_000),
+	});
+});
+
+test("a new billing period gets one charge and leaves the previous period unchanged", async (t) => {
+	const id = await fixture(t, true);
+	const renewal = new Date(now - 86_400_000);
+	await prisma.user.update({
+		where: { id },
+		data: { currentPeriodStart: renewal },
+	});
+	const [a, b] = await Promise.all([
+		heartbeatSession(id),
+		heartbeatSession(id),
+	]);
+	for (const usage of [a, b]) {
+		assert.equal(usage?.used, 60);
+		assert.equal(usage?.topUp, 100);
+	}
+	const periods = await prisma.usagePeriod.findMany({
+		where: { userId: id },
+		orderBy: { periodStart: "asc" },
+		select: { periodStart: true, secondsUsed: true },
+	});
+	assert.deepEqual(periods, [
+		{ periodStart, secondsUsed: before.used },
+		{ periodStart: renewal, secondsUsed: 60 },
+	]);
+});
+
+test("self-hosted recording time never changes managed usage", async (t) => {
+	const id = await fixture(t, true);
+	await prisma.recordingSession.update({
+		where: { id },
+		data: { selfHosted: true },
+	});
+	assert.equal(await heartbeatSession(id), null);
+	await prisma.recordingSession.update({
+		where: { id },
+		data: { status: "STOPPED" },
+	});
+	await reconcileRecordedSeconds(id, 60);
+	assert.deepEqual(await balances(id), before);
+});
