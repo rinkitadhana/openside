@@ -685,6 +685,7 @@ model EditExport {
   normalizeAudio Boolean  @default(true)
   watermark  Boolean      @default(false)
   status     ExportStatus @default(QUEUED)
+  renderToken String?
   progress   Float        @default(0)
   outputKey  String?
   width      Int?
