@@ -583,13 +583,26 @@ async function stopParticipantCloudRecordings(
 async function stopActiveTake(
 	tx: Prisma.TransactionClient,
 	{ id, spaceId }: { id: string; spaceId: string | null },
+	staleBefore?: Date,
 ) {
 	// Starts claim this same row before creating an ACTIVE take.
 	if (spaceId) {
 		await tx.$queryRaw`SELECT id FROM "Space" WHERE id = ${spaceId} FOR UPDATE`;
 	}
+	if (staleBefore) {
+		// Freeze heartbeat/pause changes and new track registrations, then
+		// wait for in-flight chunk updates before reading the activity snapshot.
+		await tx.$queryRaw`SELECT id FROM "RecordingSession" WHERE id = ${id} FOR UPDATE`;
+		await tx.$queryRaw`SELECT id FROM "ParticipantRecording"
+			WHERE "recordingSessionId" = ${id} ORDER BY id FOR NO KEY UPDATE`;
+	}
 	const stopped = await tx.recordingSession.updateMany({
-		where: { id, spaceId, status: "ACTIVE" },
+		where: {
+			...(staleBefore ? abandonedTake(staleBefore) : {}),
+			id,
+			spaceId,
+			status: "ACTIVE",
+		},
 		data: { status: "STOPPED", stoppedAt: new Date() },
 	});
 	if (!stopped.count) return false;
@@ -1539,60 +1552,37 @@ async function generateFirstChunkThumbnail(
 	}
 }
 
+function abandonedTake(cutoff: Date): Prisma.RecordingSessionWhereInput {
+	return {
+		source: { in: ["SPACE", "SCREEN_RECORDER"] },
+		status: "ACTIVE",
+		startedAt: { lte: cutoff },
+		participantRecordings: { none: { lastChunkAt: { gt: cutoff } } },
+		// Paused meetings and screen takes can stay alive on heartbeats alone.
+		OR: [
+			{ source: "SPACE", pausedAt: null },
+			{ lastHeartbeatAt: null },
+			{ lastHeartbeatAt: { lte: cutoff } },
+		],
+	};
+}
+
 export async function reconcileStaleRecordingSessions(): Promise<void> {
 	const cutoff = new Date(Date.now() - STALE_RECORDING_UPLOAD_MS);
-	// Reap ACTIVE sessions with no chunk upload inside the window - the clients
-	// are gone (crashed tab, killed browser). Covers BOTH sources: an abandoned
-	// session left ACTIVE keeps getting billed wall-clock time by the usage
-	// sweep, so this is the billing backstop of last resort. Stopped raw (no
-	// stopRecordingSession) on purpose: the dead stretch must NOT be metered.
-	const abandoned = await prisma.recordingSession.findMany({
-		where: {
-			source: { in: ["SPACE", "SCREEN_RECORDER"] },
-			status: "ACTIVE",
-			startedAt: { lte: cutoff },
-			participantRecordings: {
-				none: { lastChunkAt: { gt: cutoff } },
-			},
-			// A paused take uploads nothing for as long as it's paused, but its
-			// host's tab still heartbeats - only a silent one is abandoned.
-			OR: [
-				{ source: "SPACE", pausedAt: null },
-				{ lastHeartbeatAt: null },
-				{ lastHeartbeatAt: { lte: cutoff } },
-			],
-		},
+	const candidates = await prisma.recordingSession.findMany({
+		where: abandonedTake(cutoff),
 		select: { id: true, spaceId: true, space: { select: { joinCode: true } } },
 	});
 
-	if (abandoned.length > 0) {
-		const abandonedIds = abandoned.map((s) => s.id);
-		const abandonedSpaceIds = abandoned
-			.map((s) => s.spaceId)
-			.filter((id): id is string => id !== null);
-
-		console.warn(
-			`[Recording] reaping ${abandoned.length} abandoned ACTIVE session(s): ${abandonedIds.join(", ")}`,
+	// Skip final-stretch metering for abandoned takes. Each independent
+	// transaction releases the room before clients are asked to flush.
+	for (const session of candidates) {
+		const stopped = await prisma.$transaction((tx) =>
+			stopActiveTake(tx, session, cutoff),
 		);
-
-		await prisma.$transaction([
-			prisma.recordingSession.updateMany({
-				where: { id: { in: abandonedIds }, status: "ACTIVE" },
-				data: { status: "STOPPED", stoppedAt: new Date() },
-			}),
-			// Release the recording lock on any space still LIVE so the host can
-			// start a fresh session.
-			prisma.space.updateMany({
-				where: { id: { in: abandonedSpaceIds }, recordingStatus: "RECORDING" },
-				data: { recordingStatus: "STOPPED" },
-			}),
-		]);
-
-		// Anyone still in the room (e.g. everyone's mic and camera were off)
-		// stops and completes whatever they captured.
-		for (const session of abandoned) {
-			publishRecordingStopped(session.space?.joinCode, session.id);
-		}
+		if (!stopped) continue;
+		console.warn(`[Recording] stopped abandoned session ${session.id}`);
+		publishRecordingStopped(session.space?.joinCode, session.id);
 	}
 
 	// Force-complete tracks whose client never reported (closed tab, lost

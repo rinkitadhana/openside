@@ -70,6 +70,7 @@ async function fixture(t: TestContext, screen = false) {
 
 for (const activity of [
 	"chunk",
+	"in-flight chunk",
 	"screen heartbeat",
 	"paused heartbeat",
 	"restart",
@@ -79,16 +80,23 @@ for (const activity of [
 		const screen = activity === "screen heartbeat";
 		const { id, events, read, room } = await fixture(t, screen);
 		const next = randomUUID();
-		if (activity === "chunk")
+		if (activity === "chunk" || activity === "in-flight chunk")
 			await prisma.participantRecording.create({
 				data: { id, recordingSessionId: id, type: "AUDIO" },
 			});
 		const sweeps: Promise<void>[] = [];
 		await prisma.$transaction(
 			async (tx) => {
-				if (!screen)
-					await tx.$queryRaw`SELECT id FROM "Space" WHERE id=${id} FOR UPDATE`;
-				await tx.$queryRaw`SELECT id FROM "RecordingSession" WHERE id=${id} FOR UPDATE`;
+				if (activity === "in-flight chunk") {
+					await tx.participantRecording.update({
+						where: { id },
+						data: { lastChunkAt: new Date() },
+					});
+				} else {
+					if (!screen)
+						await tx.$queryRaw`SELECT id FROM "Space" WHERE id=${id} FOR UPDATE`;
+					await tx.$queryRaw`SELECT id FROM "RecordingSession" WHERE id=${id} FOR UPDATE`;
+				}
 				sweeps.push(reconcileStaleRecordingSessions());
 				if (activity === "two sweeps")
 					sweeps.push(reconcileStaleRecordingSessions());
@@ -99,7 +107,7 @@ for (const activity of [
 						const [row] = await tx.$queryRaw<
 							{ waiting: number }[]
 						>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()`;
-						assert.equal(row.waiting, sweeps.length);
+						assert.equal(row?.waiting, sweeps.length);
 					},
 					{ timeout: 5000 },
 				);
@@ -131,7 +139,7 @@ for (const activity of [
 					await tx.recordingSession.create({
 						data: { id: next, spaceId: id, spaceRecordingSessionId: next },
 					});
-				} else if (activity !== "two sweeps") {
+				} else if (screen || activity === "paused heartbeat") {
 					await tx.recordingSession.update({
 						where: { id },
 						data: {
