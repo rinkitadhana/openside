@@ -18,8 +18,12 @@
  * is enforced even with no client alive.
  */
 
-import { prisma } from "../db/index.ts";
-import { type Entitlements, getEntitlements } from "./entitlements-service.ts";
+import { type Prisma, prisma } from "../db/index.ts";
+import {
+	type Entitlements,
+	getEntitlements,
+	readEntitlements,
+} from "./entitlements-service.ts";
 import {
 	stopRecordingSession,
 	stopScreenRecordingSession,
@@ -70,8 +74,9 @@ function currentPeriodBounds(
 async function getOrCreateCurrentPeriod(
 	userId: string,
 	entitlements: Entitlements,
+	db: Prisma.TransactionClient = prisma,
 ) {
-	const billing = await prisma.user.findUniqueOrThrow({
+	const billing = await db.user.findUniqueOrThrow({
 		where: { id: userId },
 		select: {
 			currentPeriodStart: true,
@@ -82,11 +87,15 @@ async function getOrCreateCurrentPeriod(
 
 	const { periodStart, periodEnd } = currentPeriodBounds(entitlements, billing);
 
-	const period = await prisma.usagePeriod.upsert({
-		where: { userId_periodStart: { userId, periodStart } },
-		update: {},
-		create: { userId, periodStart, periodEnd, secondsUsed: 0 },
-	});
+	const where = { userId_periodStart: { userId, periodStart } };
+	let period = await db.usagePeriod.findUnique({ where });
+	if (!period) {
+		await db.usagePeriod.createMany({
+			data: { userId, periodStart, periodEnd, secondsUsed: 0 },
+			skipDuplicates: true,
+		});
+		period = await db.usagePeriod.findUniqueOrThrow({ where });
+	}
 	// Top-ups only extend Pro.
 	const topUp = entitlements.plan === "pro" ? billing.topUpSeconds : 0;
 	return { ...period, topUp };
@@ -97,12 +106,13 @@ async function getOrCreateCurrentPeriod(
  * limit off the user's top-up balance. Returns the new snapshot.
  */
 async function creditSeconds(
+	tx: Prisma.TransactionClient,
 	userId: string,
 	entitlements: Entitlements,
 	periodId: string,
 	seconds: number,
 ): Promise<UsageSnapshot> {
-	const updated = await prisma.usagePeriod.update({
+	const updated = await tx.usagePeriod.update({
 		where: { id: periodId },
 		data: { secondsUsed: { increment: seconds } },
 	});
@@ -114,9 +124,9 @@ async function creditSeconds(
 		const overAfter = Math.max(0, updated.secondsUsed - limit);
 		const spend = overAfter - overBefore;
 		if (spend > 0) {
-			await prisma.$executeRaw`UPDATE "User" SET "topUpSeconds" = GREATEST(0, "topUpSeconds" - ${spend}) WHERE "id" = ${userId}`;
+			await tx.$executeRaw`UPDATE "User" SET "topUpSeconds" = GREATEST(0, "topUpSeconds" - ${spend}) WHERE "id" = ${userId}`;
 		}
-		const user = await prisma.user.findUnique({
+		const user = await tx.user.findUnique({
 			where: { id: userId },
 			select: { topUpSeconds: true },
 		});
@@ -124,6 +134,50 @@ async function creditSeconds(
 	}
 
 	return toSnapshot(entitlements, updated.secondsUsed, topUp);
+}
+
+type MeterClaim = {
+	where: Prisma.RecordingSessionWhereUniqueInput;
+	seconds: number;
+	lastMeteredAt?: Date;
+};
+
+async function claimAndCredit(
+	userId: string,
+	selfHosted: boolean | null,
+	claim: MeterClaim | null,
+) {
+	return prisma.$transaction(async (tx) => {
+		// Serialize period creation and top-up spending with other sessions and renewals.
+		await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+		const entitlements = await readEntitlements(tx, userId, selfHosted);
+		if (!entitlements.metered) return null;
+
+		const period = await getOrCreateCurrentPeriod(userId, entitlements, tx);
+		if (claim) {
+			const claimed = await tx.recordingSession.updateMany({
+				where: claim.where,
+				data: {
+					lastMeteredAt: claim.lastMeteredAt,
+					meteredSeconds: { increment: claim.seconds },
+				},
+			});
+			if (claimed.count) {
+				const usage = await creditSeconds(
+					tx,
+					userId,
+					entitlements,
+					period.id,
+					claim.seconds,
+				);
+				return { usage, claimed: true };
+			}
+		}
+		return {
+			usage: toSnapshot(entitlements, period.secondsUsed, period.topUp),
+			claimed: false,
+		};
+	});
 }
 
 function toSnapshot(
@@ -252,48 +306,32 @@ async function meterSession(
 	}
 	if (!ownerUserId) return null;
 
-	// Metered by the side the session actually runs on, not the owner's
-	// current switch - flipping to self-host mid-recording can't dodge the cap.
-	const entitlements = await getEntitlements(ownerUserId, session.selfHosted);
-	if (!entitlements.metered) return null;
-
 	const from = session.lastMeteredAt ?? session.startedAt;
 	const deltaSeconds = Math.floor((now.getTime() - from.getTime()) / 1000);
 
-	const period = await getOrCreateCurrentPeriod(ownerUserId, entitlements);
-
-	// Paused: nothing is being recorded, so nothing is credited (resume moves
-	// lastMeteredAt past the pause).
-	if (
-		deltaSeconds <= 0 ||
-		session.status !== "ACTIVE" ||
-		!creditable ||
-		session.pausedAt
-	) {
-		return toSnapshot(entitlements, period.secondsUsed, period.topUp);
-	}
-
-	// Claim the stretch first, conditional on lastMeteredAt being unchanged: a
-	// concurrent meter (client heartbeat racing the server sweep) then claims
-	// nothing and the delta can never be credited twice.
-	const claimed = await prisma.recordingSession.updateMany({
-		where: {
-			id: session.id,
-			status: "ACTIVE",
-			lastMeteredAt: session.lastMeteredAt,
-		},
-		data: {
-			// Advance by whole seconds so sub-second remainders carry forward.
-			lastMeteredAt: new Date(from.getTime() + deltaSeconds * 1000),
-			meteredSeconds: { increment: deltaSeconds },
-		},
-	});
-
-	if (claimed.count === 0) {
-		return toSnapshot(entitlements, period.secondsUsed, period.topUp);
-	}
-
-	return creditSeconds(ownerUserId, entitlements, period.id, deltaSeconds);
+	const canClaim =
+		deltaSeconds > 0 &&
+		session.status === "ACTIVE" &&
+		creditable &&
+		!session.pausedAt;
+	const result = await claimAndCredit(
+		ownerUserId,
+		session.selfHosted,
+		canClaim
+			? {
+					where: {
+						id: session.id,
+						status: "ACTIVE",
+						pausedAt: null,
+						lastMeteredAt: session.lastMeteredAt,
+					},
+					// Advance by whole seconds so sub-second remainders carry forward.
+					lastMeteredAt: new Date(from.getTime() + deltaSeconds * 1000),
+					seconds: deltaSeconds,
+				}
+			: null,
+	);
+	return result?.usage ?? null;
 }
 
 export async function meterSessionById(
@@ -361,23 +399,14 @@ export async function reconcileRecordedSeconds(
 	});
 	if (!session?.userId) return;
 
-	const entitlements = await getEntitlements(
-		session.userId,
-		session.selfHosted,
-	);
-	if (!entitlements.metered) return;
-
 	const missing = Math.floor(recordedSeconds) - session.meteredSeconds;
 	if (missing <= RECONCILE_SLACK_SECONDS) return;
 
-	const claimed = await prisma.recordingSession.updateMany({
+	const result = await claimAndCredit(session.userId, session.selfHosted, {
 		where: { id: sessionId, meteredSeconds: session.meteredSeconds },
-		data: { meteredSeconds: { increment: missing } },
+		seconds: missing,
 	});
-	if (claimed.count === 0) return;
-
-	const period = await getOrCreateCurrentPeriod(session.userId, entitlements);
-	await creditSeconds(session.userId, entitlements, period.id, missing);
+	if (!result?.claimed) return;
 	console.warn(
 		`[Usage] ${sessionId}: billed ${missing}s of recorded footage the meter missed`,
 	);
