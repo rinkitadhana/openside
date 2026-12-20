@@ -13,8 +13,8 @@
  * plan limit comes off the balance.
  *
  * Seconds are credited by advancing RecordingSession.lastMeteredAt: the client
- * heartbeats while recording, and a server sweep meters every ACTIVE session
- * once a minute - so a crashed tab still counts what actually ran, and the cap
+ * heartbeats while recording, and a server sweep rotates through ACTIVE
+ * sessions in batches so a crashed tab still counts what actually ran and the cap
  * is enforced even with no client alive.
  */
 
@@ -28,6 +28,7 @@ import {
 	stopRecordingSession,
 	stopScreenRecordingSession,
 } from "./recording-service.ts";
+import { nextRecordingPage } from "./recording-sweep-service.ts";
 
 /** DEMO's lifetime credit lives on a single fixed-anchor row. */
 const LIFETIME_PERIOD_START = new Date(0);
@@ -445,10 +446,15 @@ async function stopExhaustedSession(session: MeterableSession): Promise<void> {
  * crashed tabs still count and the cap holds with no client alive.
  */
 export async function sweepActiveRecordingUsage(): Promise<void> {
+	const page = await nextRecordingPage(
+		"active-usage",
+		{ status: "ACTIVE" },
+		200,
+	);
+	if (!page.length) return;
 	const sessions = await prisma.recordingSession.findMany({
-		where: { status: "ACTIVE" },
+		where: { status: "ACTIVE", id: { in: page.map(({ id }) => id) } },
 		select: { ...METER_SESSION_SELECT, space: { select: { status: true } } },
-		take: 200,
 	});
 
 	for (const session of sessions) {
