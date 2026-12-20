@@ -7,6 +7,12 @@ datasource db {
   provider = "postgresql"
 }
 
+model RecordingSweepCursor {
+  name      String @id
+  afterId   String?
+  throughId String?
+}
+
 model RecordingStorageCleanup {
   id                    String   @id @default(cuid())
   accountId             String
