@@ -22,7 +22,7 @@
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { prisma } from "../db/index.ts";
+import { type Prisma, prisma } from "../db/index.ts";
 import { activeProFilter } from "./entitlements-service.ts";
 import { invalidateInfraCache } from "./infra-service.ts";
 
@@ -138,37 +138,40 @@ const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
  * checkout metadata.userId -> customer external_id (we set it to user.id) ->
  * previously stored polarCustomerId -> customer email.
  */
-async function resolveUserForSubscription(sub: PolarSubscription) {
+async function requirePolarBuyer(
+	tx: Prisma.TransactionClient,
+	source: PolarSubscription | PolarOrder,
+) {
 	const metadataUserId =
-		typeof sub.metadata?.userId === "string" ? sub.metadata.userId : null;
+		typeof source.metadata?.userId === "string" ? source.metadata.userId : null;
 	if (metadataUserId) {
-		const user = await prisma.user.findUnique({
+		const user = await tx.user.findUnique({
 			where: { id: metadataUserId },
 		});
 		if (user) return user;
 	}
 
-	const externalId = sub.customer?.external_id;
+	const externalId = source.customer?.external_id;
 	if (externalId) {
-		const user = await prisma.user.findUnique({ where: { id: externalId } });
+		const user = await tx.user.findUnique({ where: { id: externalId } });
 		if (user) return user;
 	}
 
-	const customerId = sub.customer_id ?? sub.customer?.id;
+	const customerId = source.customer_id ?? source.customer?.id;
 	if (customerId) {
-		const user = await prisma.user.findUnique({
+		const user = await tx.user.findUnique({
 			where: { polarCustomerId: customerId },
 		});
 		if (user) return user;
 	}
 
-	const email = sub.customer?.email;
+	const email = source.customer?.email;
 	if (email) {
-		const user = await prisma.user.findUnique({ where: { email } });
+		const user = await tx.user.findUnique({ where: { email } });
 		if (user) return user;
 	}
 
-	return null;
+	throw new Error(`[Polar] Could not match buyer for ${source.id}`);
 }
 
 function subscriptionBillingFields(sub: PolarSubscription) {
@@ -186,18 +189,16 @@ function subscriptionBillingFields(sub: PolarSubscription) {
 	};
 }
 
-async function applySubscription(sub: PolarSubscription, eventType: string) {
-	const user = await resolveUserForSubscription(sub);
-	if (!user) {
-		console.error(
-			`[Polar] ${eventType}: could not match subscription ${sub.id} to a user`,
-		);
-		return;
-	}
+async function applySubscription(
+	tx: Prisma.TransactionClient,
+	sub: PolarSubscription,
+	eventType: string,
+) {
+	const user = await requirePolarBuyer(tx, sub);
 
 	if (eventType === "subscription.revoked") {
 		// Access ends NOW (refund/chargeback/failed payment past dunning).
-		await prisma.user.update({
+		await tx.user.update({
 			where: { id: user.id },
 			data: {
 				plan: "DEMO",
@@ -215,7 +216,7 @@ async function applySubscription(sub: PolarSubscription, eventType: string) {
 	const keepsAccessUntilPeriodEnd =
 		sub.cancel_at_period_end === true || sub.status === "canceled";
 
-	await prisma.user.update({
+	await tx.user.update({
 		where: { id: user.id },
 		data: {
 			...subscriptionBillingFields(sub),
@@ -271,59 +272,42 @@ function topUpSecondsForOrder(order: PolarOrder): number {
 	return 0;
 }
 
-async function grantTopUp(order: PolarOrder, seconds: number) {
-	const user = await resolveUserForSubscription(
-		order as unknown as PolarSubscription,
-	);
-	if (!user) {
-		console.error(
-			`[Polar] order.paid: could not match top-up order ${order.id} to a user`,
-		);
-		return;
-	}
-	try {
-		await prisma.$transaction([
-			prisma.topUpOrder.create({
-				data: { id: order.id, userId: user.id, seconds },
-			}),
-			prisma.user.update({
-				where: { id: user.id },
-				data: { topUpSeconds: { increment: seconds } },
-			}),
-		]);
-	} catch (error) {
-		// Same order delivered twice - already granted.
-		if ((error as { code?: string }).code === "P2002") return;
-		throw error;
-	}
+async function grantTopUp(
+	tx: Prisma.TransactionClient,
+	order: PolarOrder,
+	seconds: number,
+) {
+	const user = await requirePolarBuyer(tx, order);
+	const { count } = await tx.topUpOrder.createMany({
+		data: { id: order.id, userId: user.id, seconds },
+		skipDuplicates: true,
+	});
+	if (count === 0) return;
+	await tx.user.update({
+		where: { id: user.id },
+		data: { topUpSeconds: { increment: seconds } },
+	});
 	console.log(`[Polar] top-up ${seconds}s granted to ${user.id}`);
 }
 
-async function revokeTopUp(order: PolarOrder) {
+async function revokeTopUp(tx: Prisma.TransactionClient, order: PolarOrder) {
 	if (order.status !== "refunded") return;
-	const topUp = await prisma.topUpOrder.findUnique({ where: { id: order.id } });
+	const topUp = await tx.topUpOrder.findUnique({ where: { id: order.id } });
 	if (!topUp || topUp.refunded) return;
-	await prisma.$transaction([
-		prisma.topUpOrder.update({
-			where: { id: order.id },
-			data: { refunded: true },
-		}),
-		prisma.$executeRaw`UPDATE "User" SET "topUpSeconds" = GREATEST(0, "topUpSeconds" - ${topUp.seconds}) WHERE "id" = ${topUp.userId}`,
-	]);
+	await tx.topUpOrder.update({
+		where: { id: order.id },
+		data: { refunded: true },
+	});
+	await tx.$executeRaw`UPDATE "User" SET "topUpSeconds" = GREATEST(0, "topUpSeconds" - ${topUp.seconds}) WHERE "id" = ${topUp.userId}`;
 	console.log(`[Polar] top-up ${order.id} refunded for ${topUp.userId}`);
 }
 
-async function grantSelfHostLicense(order: PolarOrder) {
-	const user = await resolveUserForSubscription(
-		order as unknown as PolarSubscription,
-	);
-	if (!user) {
-		console.error(
-			`[Polar] order.paid: could not match self-host order ${order.id} to a user`,
-		);
-		return;
-	}
-	await prisma.user.update({
+async function grantSelfHostLicense(
+	tx: Prisma.TransactionClient,
+	order: PolarOrder,
+) {
+	const user = await requirePolarBuyer(tx, order);
+	await tx.user.update({
 		where: { id: user.id },
 		data: {
 			selfHostLicensedAt: user.selfHostLicensedAt ?? new Date(),
@@ -335,26 +319,27 @@ async function grantSelfHostLicense(order: PolarOrder) {
 	console.log(`[Polar] self-host license granted to ${user.id}`);
 }
 
-async function revokeSelfHostLicense(order: PolarOrder) {
+async function revokeSelfHostLicense(
+	tx: Prisma.TransactionClient,
+	order: PolarOrder,
+) {
 	// Partial refunds keep the license; only a full refund takes it away.
 	if (order.status !== "refunded") return;
-	const user = await prisma.user.findUnique({
+	const user = await tx.user.findUnique({
 		where: { selfHostOrderId: order.id },
 		select: { id: true },
 	});
 	if (!user) return;
-	await prisma.$transaction([
-		prisma.user.update({
-			where: { id: user.id },
-			data: { selfHostLicensedAt: null, selfHostOrderId: null },
-		}),
-		prisma.selfHostConfig.updateMany({
-			where: { userId: user.id, user: { is: { NOT: activeProFilter() } } },
-			data: { enabled: false },
-		}),
-	]);
-	invalidateInfraCache(user.id);
+	await tx.user.update({
+		where: { id: user.id },
+		data: { selfHostLicensedAt: null, selfHostOrderId: null },
+	});
+	await tx.selfHostConfig.updateMany({
+		where: { userId: user.id, user: { is: { NOT: activeProFilter() } } },
+		data: { enabled: false },
+	});
 	console.log(`[Polar] self-host license revoked for ${user.id} (refund)`);
+	return user.id;
 }
 
 interface PolarWebhookEvent {
@@ -370,68 +355,66 @@ export async function processPolarWebhook(
 	deliveryId: string,
 	event: PolarWebhookEvent,
 ): Promise<boolean> {
-	try {
-		await prisma.processedWebhookEvent.create({
+	const result = await prisma.$transaction(async (tx) => {
+		const { count } = await tx.processedWebhookEvent.createMany({
 			data: { id: deliveryId, type: event.type },
+			skipDuplicates: true,
 		});
-	} catch (error) {
-		// Unique violation -> redelivery of an event we already handled.
-		if (
-			typeof error === "object" &&
-			error !== null &&
-			"code" in error &&
-			(error as { code?: string }).code === "P2002"
-		) {
-			return false;
-		}
-		throw error;
-	}
+		if (count === 0) return { processed: false };
 
-	switch (event.type) {
-		case "subscription.created":
-		case "subscription.active":
-		case "subscription.updated":
-		case "subscription.uncanceled":
-		case "subscription.canceled":
-		case "subscription.revoked":
-			await applySubscription(
-				event.data as unknown as PolarSubscription,
-				event.type,
-			);
-			break;
+		let invalidateUserId: string | undefined;
+		switch (event.type) {
+			case "subscription.created":
+			case "subscription.active":
+			case "subscription.updated":
+			case "subscription.uncanceled":
+			case "subscription.canceled":
+			case "subscription.revoked":
+				await applySubscription(
+					tx,
+					event.data as unknown as PolarSubscription,
+					event.type,
+				);
+				break;
 
-		case "order.paid": {
-			const order = event.data as unknown as PolarOrder;
-			if (isSelfHostOrder(order)) {
-				await grantSelfHostLicense(order);
+			case "order.paid": {
+				const order = event.data as unknown as PolarOrder;
+				if (isSelfHostOrder(order)) {
+					await grantSelfHostLicense(tx, order);
+					break;
+				}
+				const topUpSeconds = topUpSecondsForOrder(order);
+				if (topUpSeconds > 0) {
+					await grantTopUp(tx, order, topUpSeconds);
+					break;
+				}
+				// Renewal payment: the embedded subscription carries the NEW billing
+				// period; syncing it rolls the usage window onto a fresh period row.
+				if (order.subscription) {
+					await applySubscription(tx, order.subscription, event.type);
+				}
 				break;
 			}
-			const topUpSeconds = topUpSecondsForOrder(order);
-			if (topUpSeconds > 0) {
-				await grantTopUp(order, topUpSeconds);
+
+			case "order.refunded": {
+				const order = event.data as unknown as PolarOrder;
+				if (isSelfHostOrder(order)) {
+					invalidateUserId = await revokeSelfHostLicense(tx, order);
+				} else if (topUpSecondsForOrder(order) > 0) {
+					await revokeTopUp(tx, order);
+				}
 				break;
 			}
-			// Renewal payment: the embedded subscription carries the NEW billing
-			// period; syncing it rolls the usage window onto a fresh period row.
-			if (order.subscription) {
-				await applySubscription(order.subscription, event.type);
-			}
-			break;
+
+			default:
+				// Ignore everything else (still recorded for dedupe).
+				break;
 		}
 
-		case "order.refunded": {
-			const order = event.data as unknown as PolarOrder;
-			if (isSelfHostOrder(order)) await revokeSelfHostLicense(order);
-			else if (topUpSecondsForOrder(order) > 0) await revokeTopUp(order);
-			break;
-		}
-
-		default:
-			// Ignore everything else (still recorded for dedupe).
-			break;
-	}
-
-	return true;
+		return { processed: true, invalidateUserId };
+	});
+	if (result.invalidateUserId) invalidateInfraCache(result.invalidateUserId);
+	return result.processed;
 }
 
 // Checkout + customer portal
