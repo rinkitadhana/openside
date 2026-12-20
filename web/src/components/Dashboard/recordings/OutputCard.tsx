@@ -15,8 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/shared/ui/dropdown-menu";
 import { fetchDownloadUrl } from "@/hooks/useFinalOutputs";
-import { useEntitlements } from "@/hooks/useUsage";
-import { formatRetentionRemaining, retentionExpiryMs } from "@/lib/retention";
+import { retentionExpiryMs, retentionLabel } from "@/lib/retention";
 import type { DownloadFormat, FinalOutput } from "@/types/outputTypes";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -282,14 +281,9 @@ const OutputCard = ({
       ? LuVideo
       : LuAudioLines;
 
-  const { data: entitlements } = useEntitlements();
-  const deletesIn = formatRetentionRemaining(
-    retentionExpiryMs(
-      output.recordingSession?.stoppedAt ??
-        output.recordingSession?.startedAt ??
-        output.createdAt,
-      entitlements?.retentionHours,
-    ),
+  const retention = retentionLabel(
+    retentionExpiryMs(output.recordingSession?.retentionExpiresAt),
+    "recording",
   );
 
   // Flat lists split into Video / Audio.
@@ -453,18 +447,11 @@ const OutputCard = ({
                 output.durationMs ? formatDuration(output.durationMs) : null,
                 hasVideo ? qualityLabel(output) : null,
                 hasVideo && output.fps ? `${Math.round(output.fps)} fps` : null,
-                deletesIn ? `Deletes in ${deletesIn}` : null,
+                retention,
               ]
                 .filter(Boolean)
                 .map((part, index) => (
-                  <span
-                    key={part}
-                    title={
-                      part?.startsWith("Deletes in")
-                        ? "This recording auto-deletes when it reaches your plan's retention window."
-                        : undefined
-                    }
-                  >
+                  <span key={part}>
                     {index > 0 && (
                       <span className="mx-1.5 text-fg-faint">·</span>
                     )}

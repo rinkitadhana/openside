@@ -19,6 +19,7 @@ export interface ScreenRecording {
   status: "ACTIVE" | "STOPPED" | "PROCESSING" | "READY" | "FAILED";
   startedAt: string;
   stoppedAt: string | null;
+  retentionExpiresAt?: string | null;
   outputs: Partial<
     Record<
       ScreenOutputKind,

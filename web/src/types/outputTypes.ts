@@ -38,6 +38,7 @@ export interface FinalOutput {
     spaceRecordingSessionId: string;
     startedAt?: string;
     stoppedAt?: string | null;
+    retentionExpiresAt?: string | null;
   };
   sourceRecording?: {
     id: string;

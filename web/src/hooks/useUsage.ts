@@ -144,6 +144,8 @@ const invalidatePlanQueries = (
   queryClient.invalidateQueries({ queryKey: ["usage"] });
   queryClient.invalidateQueries({ queryKey: ["entitlements"] });
   queryClient.invalidateQueries({ queryKey: ["selfhost-config"] });
+  queryClient.invalidateQueries({ queryKey: ["final-outputs"] });
+  queryClient.invalidateQueries({ queryKey: ["screen-recordings"] });
 };
 
 export const useSelfHostConfig = () =>
