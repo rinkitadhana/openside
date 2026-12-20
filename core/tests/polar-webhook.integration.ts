@@ -98,3 +98,61 @@ for (const kind of ["top-up", "license", "subscription"]) {
 		else assert.equal(updated.topUpSeconds, 18_000);
 	});
 }
+
+test("parallel deliveries of one order grant a single credit", async () => {
+	const user = buyer();
+	await prisma.user.create({ data: user });
+	const event = purchase(user.id);
+	const first = randomUUID();
+	const second = randomUUID();
+	const results = await Promise.all(
+		[first, first, second, second].map((id) => processPolarWebhook(id, event)),
+	);
+	assert.equal(results.filter(Boolean).length, 2);
+	const updated = await prisma.user.findUniqueOrThrow({
+		where: { id: user.id },
+	});
+	assert.equal(updated.topUpSeconds, 18_000);
+	assert.equal(
+		await prisma.processedWebhookEvent.count({
+			where: { id: { in: [first, second] } },
+		}),
+		2,
+	);
+});
+
+test("a conflicting license rolls back the delivery receipt", async () => {
+	const user = buyer();
+	const previous = buyer();
+	const event = purchase(user.id, "test-license");
+	const delivery = randomUUID();
+	await prisma.user.create({ data: user });
+	await prisma.user.create({
+		data: { ...previous, selfHostOrderId: event.data.id },
+	});
+	await assert.rejects(() => processPolarWebhook(delivery, event), {
+		code: "P2002",
+	});
+	assert.equal(
+		await prisma.processedWebhookEvent.count({ where: { id: delivery } }),
+		0,
+	);
+});
+
+test("a repeated full refund preserves the remaining balance", async () => {
+	const user = buyer();
+	await prisma.user.create({ data: { ...user, topUpSeconds: 900 } });
+	const event = purchase(user.id);
+	await processPolarWebhook(randomUUID(), event);
+	const refund = {
+		type: "order.refunded",
+		data: { ...event.data, status: "refunded" },
+	};
+	const delivery = randomUUID();
+	assert.equal(await processPolarWebhook(delivery, refund), true);
+	assert.equal(await processPolarWebhook(delivery, refund), false);
+	const updated = await prisma.user.findUniqueOrThrow({
+		where: { id: user.id },
+	});
+	assert.equal(updated.topUpSeconds, 900);
+});
