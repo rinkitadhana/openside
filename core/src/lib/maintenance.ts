@@ -10,6 +10,7 @@
  */
 
 import { expireDownloadCache } from "../services/download-cache-service.ts";
+import { sweepQueuedExports } from "../services/export-dispatch-service.ts";
 import {
 	reconcileLiveKitState,
 	reconcilePendingEgress,
@@ -31,6 +32,13 @@ interface MaintenanceTask {
 }
 
 const maintenanceTasks: MaintenanceTask[] = [
+	{
+		name: "Export dispatch recovery",
+		intervalMs: 30_000,
+		run: sweepQueuedExports,
+		nextRunAt: 0,
+		running: false,
+	},
 	{
 		name: "Recording storage cleanup",
 		intervalMs: 30_000,

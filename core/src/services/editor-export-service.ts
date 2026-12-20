@@ -151,7 +151,13 @@ export async function renderExport(
 
 	// Claim it, unless it was canceled in the meantime.
 	const claimed = await prisma.editExport.updateMany({
-		where: { id: exportId, status: { in: ["QUEUED", "RENDERING", "FAILED"] } },
+		where: {
+			id: exportId,
+			OR: [
+				{ status: { in: ["QUEUED", "RENDERING"] } },
+				{ status: "FAILED", startedAt: { not: null } },
+			],
+		},
 		data: {
 			status: "RENDERING",
 			progress: 0,
