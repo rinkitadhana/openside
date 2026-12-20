@@ -292,12 +292,12 @@ async function grantTopUp(
 
 async function revokeTopUp(tx: Prisma.TransactionClient, order: PolarOrder) {
 	if (order.status !== "refunded") return;
-	const topUp = await tx.topUpOrder.findUnique({ where: { id: order.id } });
-	if (!topUp || topUp.refunded) return;
-	await tx.topUpOrder.update({
-		where: { id: order.id },
+	const [topUp] = await tx.topUpOrder.updateManyAndReturn({
+		where: { id: order.id, refunded: false },
 		data: { refunded: true },
+		select: { userId: true, seconds: true },
 	});
+	if (!topUp) return;
 	await tx.$executeRaw`UPDATE "User" SET "topUpSeconds" = GREATEST(0, "topUpSeconds" - ${topUp.seconds}) WHERE "id" = ${topUp.userId}`;
 	console.log(`[Polar] top-up ${order.id} refunded for ${topUp.userId}`);
 }
