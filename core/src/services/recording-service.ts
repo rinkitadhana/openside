@@ -580,6 +580,32 @@ async function stopParticipantCloudRecordings(
 	}
 }
 
+async function stopActiveTake(
+	tx: Prisma.TransactionClient,
+	{ id, spaceId }: { id: string; spaceId: string | null },
+) {
+	// Starts claim this same row before creating an ACTIVE take.
+	if (spaceId) {
+		await tx.$queryRaw`SELECT id FROM "Space" WHERE id = ${spaceId} FOR UPDATE`;
+	}
+	const stopped = await tx.recordingSession.updateMany({
+		where: { id, spaceId, status: "ACTIVE" },
+		data: { status: "STOPPED", stoppedAt: new Date() },
+	});
+	if (!stopped.count) return false;
+	if (spaceId) {
+		await tx.space.updateMany({
+			where: {
+				id: spaceId,
+				recordingStatus: "RECORDING",
+				recordingSessions: { none: { status: "ACTIVE" } },
+			},
+			data: { recordingStatus: "STOPPED" },
+		});
+	}
+	return true;
+}
+
 export async function stopRecordingSession(sessionId: string) {
 	const session = await prisma.recordingSession.findUnique({
 		where: { id: sessionId },
@@ -601,46 +627,8 @@ export async function stopRecordingSession(sessionId: string) {
 		);
 	}
 
-	if (session.status !== "ACTIVE") {
-		const existing = await prisma.recordingSession.findUnique({
-			where: { id: sessionId },
-			include: {
-				space: {
-					select: {
-						id: true,
-						title: true,
-						joinCode: true,
-					},
-				},
-				participantRecordings: {
-					select: {
-						id: true,
-						participantId: true,
-						type: true,
-						status: true,
-						uploadedSegments: true,
-					},
-				},
-			},
-		});
-		if (existing) {
-			// Already stopped (another stop path won the race). Re-broadcast so a
-			// client that missed the first stop still finishes its upload.
-			publishRecordingStopped(existing.space?.joinCode, sessionId);
-			return existing;
-		}
-		throw new Error("SESSION_NOT_ACTIVE");
-	}
-
-	// Stop the session and release the space's recording lock first. Cloud egress
-	// shutdown may take a moment, but it must not block a host from starting the
-	// next recording session once the previous one is officially stopped.
-	const sessionUpdate = prisma.recordingSession.update({
+	const details = {
 		where: { id: sessionId },
-		data: {
-			status: "STOPPED",
-			stoppedAt: new Date(),
-		},
 		include: {
 			space: {
 				select: {
@@ -659,22 +647,29 @@ export async function stopRecordingSession(sessionId: string) {
 				},
 			},
 		},
+	} as const;
+
+	if (session.status !== "ACTIVE") {
+		const existing = await prisma.recordingSession.findUnique(details);
+		if (!existing) throw new Error("SESSION_NOT_ACTIVE");
+		// Re-broadcast an explicit retry so clients can finish their uploads.
+		publishRecordingStopped(existing.space?.joinCode, sessionId);
+		return existing;
+	}
+
+	const { stopped, updatedSession } = await prisma.$transaction(async (tx) => {
+		const stopped = await stopActiveTake(tx, session);
+		const updatedSession = await tx.recordingSession.findUnique(details);
+		if (!updatedSession) throw new Error("SESSION_NOT_ACTIVE");
+		return { stopped, updatedSession };
 	});
+	if (!stopped) return updatedSession;
 
 	// SCREEN_RECORDER sessions have no space to update.
 	if (!session.spaceId) {
-		const updatedSession = await sessionUpdate;
 		void maybeFinalizeSession(sessionId);
 		return updatedSession;
 	}
-
-	const [updatedSession] = await prisma.$transaction([
-		sessionUpdate,
-		prisma.space.update({
-			where: { id: session.spaceId },
-			data: { recordingStatus: "STOPPED" },
-		}),
-	]);
 
 	// Every participant stops capturing, flushes and completes their tracks.
 	// Published by the server on EVERY stop path (host, credit exhaustion, space
