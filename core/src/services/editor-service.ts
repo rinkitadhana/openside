@@ -23,11 +23,7 @@ import {
 	defaultCaptions,
 	defaultEditState,
 } from "../editor-shared/types.ts";
-import {
-	enqueueExport,
-	isQueueConfigured,
-	removeQueuedExport,
-} from "../lib/queue.ts";
+import { isQueueConfigured, removeQueuedExport } from "../lib/queue.ts";
 import {
 	PEAKS_PER_SECOND,
 	prepKeys,
@@ -38,6 +34,7 @@ import {
 	sessionEditorAllowed,
 	sessionOutputLimits,
 } from "./entitlements-service.ts";
+import { STALE_EXPORT_MS, dispatchExport } from "./export-dispatch-service.ts";
 import {
 	deleteObjects,
 	getObjectBuffer,
@@ -1017,12 +1014,7 @@ export async function createExport(
 	const { exportId } = reservation;
 
 	if (isQueueConfigured()) {
-		try {
-			await enqueueExport(exportId);
-		} catch (error) {
-			// The maintenance sweep (or a retry) can pick a queued row up later.
-			console.error(`[Editor] export enqueue failed for ${exportId}:`, error);
-		}
+		await dispatchExport(exportId);
 	} else {
 		// Local dev without Redis: render here.
 		const { renderExport } = await import("./editor-export-service.ts");
@@ -1056,10 +1048,6 @@ const safeName = (title: string) =>
 		.trim()
 		.replace(/\s+/g, "-")
 		.slice(0, 80) || "openside-edit";
-
-/** A render that hasn't moved in this long lost its worker (a crash, a
- *  redeploy, or no export worker deployed at all). */
-const STALE_EXPORT_MS = 45 * 60 * 1000;
 
 export async function listExports(
 	sessionId: string,
