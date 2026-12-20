@@ -31,6 +31,15 @@ function escapeText(value: string): string {
 		.replace(/\r?\n/g, "\\n");
 }
 
+// RFC 6868 encodes parameter values before RFC 5545 delimiter quoting.
+function escapeParameter(value: string): string {
+	const encoded = value
+		.replace(/\^/g, "^^")
+		.replace(/"/g, "^'")
+		.replace(/\r\n|[\r\n]/g, "^n");
+	return /[,:;]/.test(encoded) ? `"${encoded}"` : encoded;
+}
+
 // Lines longer than 75 octets must be folded with CRLF + a leading space.
 function foldLine(line: string): string {
 	if (Buffer.byteLength(line, "utf8") <= 75) return line;
@@ -74,7 +83,7 @@ export function buildIcs(event: IcsEvent): string {
 
 	if (event.organizerEmail) {
 		const cn = event.organizerName
-			? `;CN=${escapeText(event.organizerName)}`
+			? `;CN=${escapeParameter(event.organizerName)}`
 			: "";
 		lines.push(`ORGANIZER${cn}:mailto:${event.organizerEmail}`);
 	}
