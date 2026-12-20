@@ -33,6 +33,7 @@ import {
 	isSelfHostActive,
 } from "./infra-service.ts";
 import { planRecordingCleanup } from "./recording-cleanup-service.ts";
+import { nextRecordingPage } from "./recording-sweep-service.ts";
 import {
 	maybeFinalizeScreenSession,
 	recoverScreenFinalize,
@@ -1664,34 +1665,39 @@ export async function reconcileStaleRecordingSessions(): Promise<void> {
 	// READY is included on purpose: a late joiner finishes uploading AFTER the
 	// first participant's track already flipped the session to READY. No time
 	// cutoff - it's ready now.
-	const stuck = await prisma.recordingSession.findMany({
-		where: {
+	const stuck = await nextRecordingPage(
+		"meeting-finalize",
+		{
 			source: "SPACE",
 			status: { in: ["STOPPED", "PROCESSING", "READY", "FAILED"] },
 			participantRecordings: {
 				some: { status: { in: ["UPLOADED", "PROCESSING"] } },
 			},
 		},
-		select: { id: true },
-		take: 25,
-	});
+		25,
+	);
 
 	for (const session of stuck) {
-		await maybeFinalizeSession(session.id);
+		await maybeFinalizeSession(session.id).catch((error) =>
+			console.error(
+				`[Recording] meeting finalize recovery failed for ${session.id}:`,
+				error,
+			),
+		);
 	}
 
 	// Same backstop for screen takes, finalized as one job per session: every
 	// track is in, but the take is still waiting or was claimed by a worker
 	// that's gone.
-	const stuckScreens = await prisma.recordingSession.findMany({
-		where: {
+	const stuckScreens = await nextRecordingPage(
+		"screen-finalize",
+		{
 			source: "SCREEN_RECORDER",
 			status: { in: ["STOPPED", "PROCESSING"] },
 			participantRecordings: { some: {}, every: { isComplete: true } },
 		},
-		select: { id: true },
-		take: 25,
-	});
+		25,
+	);
 
 	for (const session of stuckScreens) {
 		await recoverScreenFinalize(session.id).catch((error) =>
