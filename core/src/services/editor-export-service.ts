@@ -43,10 +43,7 @@ import {
 	hasRetainedTrackAudio,
 	isAudibleTrack,
 } from "../editor-shared/exportAudio.ts";
-import {
-	type AudioExportFormat,
-	EXPORT_CONTENT_TYPE,
-} from "../editor-shared/exportFormats.ts";
+import type { AudioExportFormat } from "../editor-shared/exportFormats.ts";
 import {
 	layerAnchor,
 	layerBox,
@@ -73,12 +70,8 @@ import {
 	loadTakeSources,
 	parseEditState,
 } from "./editor-service.ts";
-import {
-	deleteObjects,
-	downloadObjectToFile,
-	presignGet,
-	putFileObject,
-} from "./storage-service.ts";
+import { ExportCanceledError, claimExport } from "./export-attempt-service.ts";
+import { downloadObjectToFile, presignGet } from "./storage-service.ts";
 import { loadTakeWords } from "./transcription-service.ts";
 
 const CHUNK_MAX_SECONDS = 60;
@@ -149,23 +142,8 @@ export async function renderExport(
 	});
 	if (!row || row.status === "READY" || row.status === "CANCELED") return;
 
-	// Claim it, unless it was canceled in the meantime.
-	const claimed = await prisma.editExport.updateMany({
-		where: {
-			id: exportId,
-			OR: [
-				{ status: { in: ["QUEUED", "RENDERING"] } },
-				{ status: "FAILED", startedAt: { not: null } },
-			],
-		},
-		data: {
-			status: "RENDERING",
-			progress: 0,
-			startedAt: new Date(),
-			error: null,
-		},
-	});
-	if (claimed.count === 0) return;
+	const attempt = await claimExport(exportId);
+	if (!attempt) return;
 
 	const dir = await mkdtemp(path.join(tmpdir(), "openside-export-"));
 	try {
@@ -210,11 +188,11 @@ export async function renderExport(
 			dir,
 			audioOnly,
 		);
-		const setProgress = progressReporter(exportId);
+		const setProgress = attempt.progress;
 		const outPath = path.join(dir, `export.${row.format}`);
 		let chunkCount = 0;
 		if (row.format !== "mp4") {
-			await stopIfCanceled(exportId);
+			await attempt.check();
 			await setProgress(0.1);
 			const layerInputs = await prepareLayerInputs(
 				dir,
@@ -222,7 +200,7 @@ export async function renderExport(
 				plan,
 				true,
 			);
-			await stopIfCanceled(exportId);
+			await attempt.check();
 			await setProgress(0.2);
 			await renderAudio({
 				dir,
@@ -233,7 +211,7 @@ export async function renderExport(
 				format: row.format,
 				normalize: row.normalizeAudio,
 				output: outPath,
-				beforeInput: () => stopIfCanceled(exportId),
+				beforeInput: () => attempt.check(),
 				onInputPrepared: (fraction) => setProgress(0.2 + fraction * 0.55),
 			});
 			await setProgress(0.95);
@@ -270,7 +248,7 @@ export async function renderExport(
 			}, 0);
 			let done = 0;
 			await runPool(chunks, CHUNK_CONCURRENCY, async (chunk, i) => {
-				await stopIfCanceled(exportId);
+				await attempt.check();
 				let captionsFile: string | undefined;
 				if (cues.length > 0) {
 					const fromMs = frameToMs(chunkStartFrames[i] ?? 0, plan.fps);
@@ -305,7 +283,7 @@ export async function renderExport(
 			phase("video");
 
 			// Audio: one continuous pass.
-			await stopIfCanceled(exportId);
+			await attempt.check();
 			const audioPath = path.join(dir, "audio.m4a");
 			await renderAudio({
 				dir,
@@ -359,30 +337,17 @@ export async function renderExport(
 		const ownerPrefix = take.spaceId
 			? `spaces/${take.spaceId}`
 			: `screen/${take.userId}`;
-		const outputKey = `${ownerPrefix}/sessions/${take.sessionId}/edits/${row.edit.id}/exports/${exportId}.${row.format}`;
-		await stopIfCanceled(exportId);
-		await putFileObject(outputKey, outPath, EXPORT_CONTENT_TYPE[row.format]);
-
-		const finished = await prisma.editExport.updateMany({
-			where: { id: exportId, status: "RENDERING" },
-			data: {
-				status: "READY",
-				progress: 1,
-				outputKey,
-				width: probe ? (probe.size?.width ?? size.width) : null,
-				height: probe ? (probe.size?.height ?? size.height) : null,
-				durationMs:
-					probe?.durationMs ??
-					Math.round(frameToMs(plan.totalFrames, plan.fps)),
-				fileSize: BigInt(fileSize),
-				finishedAt: new Date(),
-			},
+		const outputPrefix = `${ownerPrefix}/sessions/${take.sessionId}/edits/${row.edit.id}/exports`;
+		await attempt.publish({
+			prefix: outputPrefix,
+			format: row.format,
+			path: outPath,
+			width: probe ? (probe.size?.width ?? size.width) : null,
+			height: probe ? (probe.size?.height ?? size.height) : null,
+			durationMs:
+				probe?.durationMs ?? Math.round(frameToMs(plan.totalFrames, plan.fps)),
+			fileSize: BigInt(fileSize),
 		});
-		if (finished.count === 0) {
-			// Canceled while uploading: don't keep a file nobody will list.
-			await deleteObjects([outputKey]).catch(() => undefined);
-			throw new ExportCanceledError();
-		}
 		console.log(
 			`[Export] ${exportId} ready (${row.format}): ${plan.pieces.length} pieces in ${chunkCount} video chunks, ${(fileSize / 1e6).toFixed(1)} MB`,
 			timings,
@@ -394,49 +359,10 @@ export async function renderExport(
 		}
 		console.error(`[Export] ${exportId} failed:`, error);
 		if (!finalAttempt) throw error;
-		await prisma.editExport
-			.updateMany({
-				where: { id: exportId, status: "RENDERING" },
-				data: {
-					status: "FAILED",
-					error: (error instanceof Error ? error.message : String(error)).slice(
-						0,
-						2000,
-					),
-					finishedAt: new Date(),
-				},
-			})
-			.catch(() => undefined);
+		await attempt.fail(error);
 	} finally {
 		await rm(dir, { recursive: true, force: true }).catch(() => undefined);
 	}
-}
-
-class ExportCanceledError extends Error {
-	constructor() {
-		super("Export canceled");
-	}
-}
-
-/** Checked between steps: a canceled render stops at the next chunk. */
-async function stopIfCanceled(exportId: string): Promise<void> {
-	const row = await prisma.editExport.findUnique({
-		where: { id: exportId },
-		select: { status: true },
-	});
-	if (!row || row.status === "CANCELED") throw new ExportCanceledError();
-}
-
-function progressReporter(exportId: string) {
-	let last = 0;
-	return async (value: number) => {
-		// Every chunk bumps updatedAt too, which is how a stuck render is spotted.
-		if (value - last < 0.01 && value < 1) return;
-		last = value;
-		await prisma.editExport
-			.update({ where: { id: exportId }, data: { progress: value } })
-			.catch(() => undefined);
-	};
 }
 
 async function runPool<T>(
