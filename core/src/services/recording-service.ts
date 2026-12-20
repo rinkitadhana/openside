@@ -22,6 +22,7 @@ import {
 	startParticipantEgress,
 	stopParticipantEgress,
 } from "./egress-service.ts";
+import { readEntitlements } from "./entitlements-service.ts";
 import {
 	generateEarlyThumbnailFromChunk,
 	maybeFinalizeSession,
@@ -148,35 +149,51 @@ function observedExpectedSegments(
 	return Math.max(...segments.map((segment) => segment.sequenceNumber)) + 1;
 }
 
-async function deleteSessionRows(
+type RetentionCheck = { ownerUserId: string; now: number };
+
+async function retentionExpired(
+	tx: Prisma.TransactionClient,
 	sessionId: string,
-	cleanup: Awaited<ReturnType<typeof planRecordingCleanup>>,
+	{ ownerUserId, now }: RetentionCheck,
 ) {
-	await prisma.$transaction([
-		prisma.recordingStorageCleanup.createMany({ data: cleanup }),
-		prisma.finalOutput.deleteMany({ where: { recordingSessionId: sessionId } }),
-		prisma.recordingSegment.deleteMany({
-			where: { participantRecording: { recordingSessionId: sessionId } },
-		}),
-		prisma.participantRecording.deleteMany({
-			where: { recordingSessionId: sessionId },
-		}),
-		prisma.recordingComment.deleteMany({
-			where: { recordingSessionId: sessionId },
-		}),
-		prisma.recordingSession.delete({ where: { id: sessionId } }),
-	]);
+	// Serialize deletion with renewals and session changes until cleanup commits.
+	await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${ownerUserId} FOR UPDATE`;
+	await tx.$queryRaw`SELECT "id" FROM "RecordingSession" WHERE "id" = ${sessionId} FOR UPDATE`;
+	const session = await tx.recordingSession.findUnique({
+		where: { id: sessionId },
+		select: {
+			space: { select: { hostId: true } },
+			userId: true,
+			status: true,
+			selfHosted: true,
+			startedAt: true,
+			stoppedAt: true,
+		},
+	});
+	if (!session || session.status === "ACTIVE") return false;
+	if ((session.space?.hostId ?? session.userId) !== ownerUserId) return false;
+
+	const { retentionHours } = await readEntitlements(
+		tx,
+		ownerUserId,
+		session.selfHosted,
+	);
+	const endedAt = session.stoppedAt ?? session.startedAt;
+	return (
+		retentionHours !== null &&
+		endedAt.getTime() + retentionHours * 3_600_000 <= now
+	);
 }
 
 /**
  * Delete a recording session and schedule removal of every stored object it owns -
- * segments, merged files, thumbnails, final outputs, screen outputs. No
- * ownership check: callers (user-facing deletes do their own, retention sweep
- * is system-initiated) are responsible for authorization.
+ * segments, merged files, thumbnails, final outputs, screen outputs. Callers
+ * authorize explicit deletes. Sweeps must supply the candidate owner and time.
  */
 export async function purgeRecordingSessionCascade(
 	sessionId: string,
-): Promise<void> {
+	retention?: RetentionCheck,
+): Promise<boolean> {
 	const session = await prisma.recordingSession.findUnique({
 		where: { id: sessionId },
 		select: {
@@ -202,7 +219,7 @@ export async function purgeRecordingSessionCascade(
 		},
 	});
 
-	if (!session) return;
+	if (!session) return false;
 
 	const keys = new Set<string>();
 	addScreenOutputKeys(keys, session.outputs);
@@ -221,7 +238,27 @@ export async function purgeRecordingSessionCascade(
 
 	const prefix = sessionStoragePrefix(session);
 	const cleanup = await planRecordingCleanup(prefix ? [prefix] : [], keys);
-	await deleteSessionRows(sessionId, cleanup);
+	return prisma.$transaction(async (tx) => {
+		if (retention && !(await retentionExpired(tx, sessionId, retention))) {
+			return false;
+		}
+
+		await tx.recordingStorageCleanup.createMany({ data: cleanup });
+		await tx.finalOutput.deleteMany({
+			where: { recordingSessionId: sessionId },
+		});
+		await tx.recordingSegment.deleteMany({
+			where: { participantRecording: { recordingSessionId: sessionId } },
+		});
+		await tx.participantRecording.deleteMany({
+			where: { recordingSessionId: sessionId },
+		});
+		await tx.recordingComment.deleteMany({
+			where: { recordingSessionId: sessionId },
+		});
+		await tx.recordingSession.delete({ where: { id: sessionId } });
+		return true;
+	});
 }
 
 export async function isHostOrCoHost(

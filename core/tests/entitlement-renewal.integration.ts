@@ -122,3 +122,25 @@ test("a renewal after the sweep selects a recording prevents deletion and storag
 		1,
 	);
 });
+
+test("a retention skip does not block an explicit owner deletion", async () => {
+	const { id: ownerUserId } = await expiredOwner();
+	await renew(ownerUserId);
+	const { id } = await prisma.recordingSession.create({
+		data: {
+			spaceRecordingSessionId: randomUUID(),
+			userId: ownerUserId,
+			source: "SCREEN_RECORDER",
+			status: "READY",
+			selfHosted: false,
+			stoppedAt: new Date(),
+		},
+	});
+	await purgeRecordingSessionCascade(id, { ownerUserId, now: Date.now() });
+	assert.ok(await prisma.recordingSession.findUnique({ where: { id } }));
+	await purgeRecordingSessionCascade(id);
+	assert.equal(
+		await prisma.recordingSession.findUnique({ where: { id } }),
+		null,
+	);
+});

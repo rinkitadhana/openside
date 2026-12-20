@@ -28,7 +28,7 @@ export async function sweepExpiredRecordings(): Promise<void> {
 	// actual window comes from its owner's entitlements.
 	const oldestPossible = new Date(now - DEMO_RETENTION_HOURS * 60 * 60 * 1000);
 
-	// Entitlements are per owner + infra - look each pair up once per sweep.
+	// Cache only for candidate selection. The purge rechecks under lock.
 	const retentionByOwner = new Map<string, number | null>();
 
 	let after: { startedAt: Date; id: string } | undefined;
@@ -98,9 +98,13 @@ export async function sweepExpiredRecordings(): Promise<void> {
 				const expiresAt = endedAt.getTime() + retentionHours * 60 * 60 * 1000;
 				if (expiresAt > now) continue;
 
-				await purgeRecordingSessionCascade(session.id);
+				const purged = await purgeRecordingSessionCascade(session.id, {
+					ownerUserId,
+					now,
+				});
+				if (!purged) continue;
 				console.log(
-					`[Retention] deleted session ${session.id} (owner ${ownerUserId}, ${retentionHours}h window)`,
+					`[Retention] deleted session ${session.id} (owner ${ownerUserId})`,
 				);
 				deleted += 1;
 				if (deleted === MAX_DELETIONS_PER_SWEEP) return;
