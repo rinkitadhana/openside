@@ -4,11 +4,10 @@ import { PiRecordFill } from "react-icons/pi";
 import { useGetOutputsBySpace } from "@/hooks/useFinalOutputs";
 import { usePresence } from "@/hooks/usePresence";
 import { useDeleteSpace, useRenameSpace } from "@/hooks/useSpace";
-import { useEntitlements } from "@/hooks/useUsage";
 import type { Space } from "@/types/spaceTypes";
 import type { FinalOutput } from "@/types/outputTypes";
 import { cn } from "@/lib/utils";
-import { formatRetentionRemaining, retentionExpiryMs } from "@/lib/retention";
+import { projectRetentionExpiryMs, retentionLabel } from "@/lib/retention";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -171,37 +170,15 @@ const ProjectThumbnail = ({ spaceId }: { spaceId: string }) => {
   );
 };
 
-// Soonest deletion in the project = the OLDEST recording's expiry, since each
-// recording ages out on its own clock. Null (never / no recordings) renders nothing.
 const ProjectRetentionNote = ({ spaceId }: { spaceId: string }) => {
   const { data: outputs } = useGetOutputsBySpace(spaceId);
-  const { data: entitlements } = useEntitlements();
-  const retentionHours = entitlements?.retentionHours ?? null;
-
-  if (retentionHours == null) return null;
-
-  let soonest: number | null = null;
-  for (const output of outputs ?? []) {
-    if (output.status !== "READY") continue;
-    const session = output.recordingSession;
-    const expiry = retentionExpiryMs(
-      session?.stoppedAt ?? session?.startedAt ?? output.createdAt,
-      retentionHours,
-    );
-    if (expiry != null && (soonest == null || expiry < soonest))
-      soonest = expiry;
-  }
-
-  const remaining = formatRetentionRemaining(soonest);
-  if (!remaining) return null;
+  const label = retentionLabel(projectRetentionExpiryMs(outputs ?? []), "project");
+  if (!label) return null;
 
   return (
-    <span
-      className="inline-flex items-center gap-1.5 whitespace-nowrap text-fg-subtle"
-      title="Recordings auto-delete when they reach your plan's retention window."
-    >
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-fg-subtle">
       <span>·</span>
-      <span>oldest deletes in {remaining}</span>
+      <span>{label}</span>
     </span>
   );
 };
@@ -211,7 +188,7 @@ interface ProjectCardProps {
   onOpen: (space: Space) => void;
   /** Show the ⋮ rename/delete menu. Hidden e.g. on the dashboard recent list. */
   showOptions?: boolean;
-  /** Show the "oldest deletes in X" retention note. Hidden on the recent list. */
+  /** Show the next deletion. Hidden on the recent list. */
   showRetention?: boolean;
 }
 

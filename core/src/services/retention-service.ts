@@ -14,7 +14,7 @@
 import { prisma } from "../db/index.ts";
 import {
 	DEMO_RETENTION_HOURS,
-	getEntitlements,
+	recordingExpiryForOwner,
 } from "./entitlements-service.ts";
 import { purgeRecordingSessionCascade } from "./recording-service.ts";
 import { resolveSessionOwner } from "./usage-service.ts";
@@ -29,7 +29,10 @@ export async function sweepExpiredRecordings(): Promise<void> {
 	const oldestPossible = new Date(now - DEMO_RETENTION_HOURS * 60 * 60 * 1000);
 
 	// Cache only for candidate selection. The purge rechecks under lock.
-	const retentionByOwner = new Map<string, number | null>();
+	const retentionByOwner = new Map<
+		string,
+		Awaited<ReturnType<typeof recordingExpiryForOwner>>
+	>();
 
 	let after: { startedAt: Date; id: string } | undefined;
 	let deleted = 0;
@@ -64,6 +67,7 @@ export async function sweepExpiredRecordings(): Promise<void> {
 			},
 			select: {
 				id: true,
+				status: true,
 				spaceId: true,
 				userId: true,
 				startedAt: true,
@@ -82,21 +86,13 @@ export async function sweepExpiredRecordings(): Promise<void> {
 				const ownerUserId = await resolveSessionOwner(session);
 				if (!ownerUserId) continue;
 
-				const cacheKey = `${ownerUserId}:${session.selfHosted}`;
-				if (!retentionByOwner.has(cacheKey)) {
-					const entitlements = await getEntitlements(
-						ownerUserId,
-						session.selfHosted,
-					);
-					retentionByOwner.set(cacheKey, entitlements.retentionHours);
+				let expiryFor = retentionByOwner.get(ownerUserId);
+				if (!expiryFor) {
+					expiryFor = await recordingExpiryForOwner(prisma, ownerUserId);
+					retentionByOwner.set(ownerUserId, expiryFor);
 				}
-
-				const retentionHours = retentionByOwner.get(cacheKey) ?? null;
-				if (retentionHours === null) continue; // self-host: keep forever
-
-				const endedAt = session.stoppedAt ?? session.startedAt;
-				const expiresAt = endedAt.getTime() + retentionHours * 60 * 60 * 1000;
-				if (expiresAt > now) continue;
+				const expiresAt = expiryFor(session);
+				if (expiresAt == null || expiresAt.getTime() > now) continue;
 
 				const purged = await purgeRecordingSessionCascade(session.id, {
 					ownerUserId,

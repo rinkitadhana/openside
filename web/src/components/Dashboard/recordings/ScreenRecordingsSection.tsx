@@ -6,9 +6,8 @@ import {
   type ScreenOutputKind,
   type ScreenRecording,
 } from "@/hooks/useScreenRecordings";
-import { useEntitlements } from "@/hooks/useUsage";
 import { cn } from "@/lib/utils";
-import { formatRetentionRemaining, retentionExpiryMs } from "@/lib/retention";
+import { retentionExpiryMs, retentionLabel } from "@/lib/retention";
 import { capturePoster, getCachedPoster } from "@/lib/posterCache";
 import ProcessingThumbnail from "./ProcessingThumbnail";
 
@@ -116,18 +115,12 @@ export const ScreenRecordingCard = ({
   compact?: boolean;
 }) => {
   const navigate = useNavigate();
-  const { data: entitlements } = useEntitlements();
 
   const startedAt = rec.startedAt || rec.createdAt;
   const open = () => navigate(`/dashboard/project/screen/${rec.id}`);
-  const remaining =
+  const retention =
     !compact && rec.status === "READY"
-      ? formatRetentionRemaining(
-          retentionExpiryMs(
-            rec.stoppedAt ?? startedAt,
-            entitlements?.retentionHours ?? null,
-          ),
-        )
+      ? retentionLabel(retentionExpiryMs(rec.retentionExpiresAt), "recording")
       : null;
 
   return (
@@ -162,13 +155,10 @@ export const ScreenRecordingCard = ({
                 {formatDate(startedAt)}
               </span>
             )}
-            {remaining && (
-              <span
-                className="inline-flex items-center gap-1.5 whitespace-nowrap"
-                title="Recordings auto-delete when they reach your plan's retention window."
-              >
+            {retention && (
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 {startedAt && <span>·</span>}
-                <span>deletes in {remaining}</span>
+                <span>{retention}</span>
               </span>
             )}
           </p>

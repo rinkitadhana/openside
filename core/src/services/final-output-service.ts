@@ -1,4 +1,5 @@
 import { prisma } from "../db/index.ts";
+import { recordingExpiryForOwner } from "./entitlements-service.ts";
 
 // FinalOutput Operations
 
@@ -40,7 +41,7 @@ export async function getFinalOutputsBySpaceId(spaceId: string) {
 	// Verify space exists
 	const space = await prisma.space.findUnique({
 		where: { id: spaceId },
-		select: { id: true },
+		select: { hostId: true },
 	});
 
 	if (!space) {
@@ -55,6 +56,8 @@ export async function getFinalOutputsBySpaceId(spaceId: string) {
 					id: true,
 					title: true,
 					spaceRecordingSessionId: true,
+					selfHosted: true,
+					status: true,
 					startedAt: true,
 					stoppedAt: true,
 				},
@@ -78,5 +81,15 @@ export async function getFinalOutputsBySpaceId(spaceId: string) {
 		orderBy: { createdAt: "desc" },
 	});
 
-	return outputs;
+	const expiryFor = await recordingExpiryForOwner(prisma, space.hostId);
+	return outputs.map(({ recordingSession, ...output }) => {
+		const { selfHosted, status, ...session } = recordingSession;
+		return {
+			...output,
+			recordingSession: {
+				...session,
+				retentionExpiresAt: expiryFor(recordingSession),
+			},
+		};
+	});
 }

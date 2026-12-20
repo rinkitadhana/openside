@@ -1,28 +1,42 @@
-/**
- * Client-side retention hints. The server is the source of truth for deletion
- * (see retention-service.ts); these helpers only render "deletes in X" so users
- * understand when a recording ages out. retentionHours === null (self-host)
- * means "never" - callers get null and show nothing.
- *
- * Age is measured from when the recording stopped (fallback: startedAt), matching
- * the sweep's own clock.
- */
+import type { FinalOutput } from "@/types/outputTypes";
 
+// Only an explicit null means unlimited. Older responses may omit the deadline.
 export function retentionExpiryMs(
-  endedAtIso: string | null | undefined,
-  retentionHours: number | null | undefined,
-): number | null {
-  if (retentionHours == null || !endedAtIso) return null;
-  const ended = new Date(endedAtIso).getTime();
-  if (Number.isNaN(ended)) return null;
-  return ended + retentionHours * 60 * 60 * 1000;
+  expiresAt: string | null | undefined,
+): number | null | undefined {
+  if (expiresAt == null) return expiresAt;
+  const expiry = Date.parse(expiresAt);
+  return Number.isFinite(expiry) ? expiry : undefined;
 }
 
-/** "3d 5h" / "3d" / "5h" / "<1h" / "soon" (past due, sweep pending), or null when never. */
-export function formatRetentionRemaining(expiresAtMs: number | null): string | null {
-  if (expiresAtMs == null) return null;
-  const ms = expiresAtMs - Date.now();
-  if (ms <= 0) return "soon";
+export function projectRetentionExpiryMs(
+  outputs: readonly FinalOutput[],
+): number | null | undefined {
+  let soonest: number | null | undefined = null;
+  for (const output of outputs) {
+    if (output.status !== "READY") continue;
+    const expiry = retentionExpiryMs(output.recordingSession?.retentionExpiresAt);
+    if (expiry === null) continue;
+    if (soonest == null || (expiry !== undefined && expiry < soonest)) {
+      soonest = expiry;
+    }
+  }
+  return soonest;
+}
+
+export function retentionLabel(
+  expiresAtMs: number | null | undefined,
+  scope: "recording" | "project",
+  now = Date.now(),
+): string | null {
+  if (expiresAtMs === null) return null;
+  if (expiresAtMs === undefined) return "Expiry unknown";
+  const label = scope === "project" ? "Next deletion" : "Deletes";
+  const ms = expiresAtMs - now;
+  return ms <= 0 ? `${label} soon` : `${label} in ${formatRemaining(ms)}`;
+}
+
+function formatRemaining(ms: number): string {
   const hours = ms / (60 * 60 * 1000);
   if (hours < 1) return "<1h";
   if (hours < 24) return `${Math.floor(hours)}h`;

@@ -22,7 +22,7 @@ import {
 	startParticipantEgress,
 	stopParticipantEgress,
 } from "./egress-service.ts";
-import { readEntitlements } from "./entitlements-service.ts";
+import { recordingExpiryForOwner } from "./entitlements-service.ts";
 import {
 	generateEarlyThumbnailFromChunk,
 	maybeFinalizeSession,
@@ -173,16 +173,9 @@ async function retentionExpired(
 	if (!session || session.status === "ACTIVE") return false;
 	if ((session.space?.hostId ?? session.userId) !== ownerUserId) return false;
 
-	const { retentionHours } = await readEntitlements(
-		tx,
-		ownerUserId,
-		session.selfHosted,
-	);
-	const endedAt = session.stoppedAt ?? session.startedAt;
-	return (
-		retentionHours !== null &&
-		endedAt.getTime() + retentionHours * 3_600_000 <= now
-	);
+	const expiryFor = await recordingExpiryForOwner(tx, ownerUserId);
+	const expiresAt = expiryFor(session);
+	return expiresAt != null && expiresAt.getTime() <= now;
 }
 
 /**
@@ -2775,7 +2768,7 @@ export async function recordSharedView(
 
 /** List a user's screen recordings, newest first. */
 export async function listScreenRecordings(userId: string) {
-	return await prisma.recordingSession.findMany({
+	const sessions = await prisma.recordingSession.findMany({
 		where: {
 			source: "SCREEN_RECORDER",
 			userId,
@@ -2791,6 +2784,7 @@ export async function listScreenRecordings(userId: string) {
 			status: true,
 			startedAt: true,
 			stoppedAt: true,
+			selfHosted: true,
 			outputs: true,
 			uploaded: true,
 			shareToken: true,
@@ -2799,6 +2793,11 @@ export async function listScreenRecordings(userId: string) {
 			_count: { select: { comments: true } },
 		},
 		orderBy: { startedAt: "desc" },
+	});
+	const expiryFor = await recordingExpiryForOwner(prisma, userId);
+	return sessions.map((session) => {
+		const { selfHosted, ...recording } = session;
+		return { ...recording, retentionExpiresAt: expiryFor(session) };
 	});
 }
 
