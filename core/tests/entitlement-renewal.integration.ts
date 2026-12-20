@@ -67,8 +67,9 @@ test("a renewal committed during an expired lookup keeps Pro and 30 days of rete
 	t.after(() => {
 		Reflect.set(prisma.user, "findUnique", find);
 	});
-	await getEntitlements(id, false);
+	const duringRenewal = await getEntitlements(id, false);
 	assert.ok(renewed);
+	assert.equal(duringRenewal.plan, "pro");
 	const current = await getEntitlements(id, false);
 	assert.equal(current.plan, "pro");
 	assert.equal(current.retentionHours, 720);
