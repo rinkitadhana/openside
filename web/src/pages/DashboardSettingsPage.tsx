@@ -74,7 +74,7 @@ const PLAN_LABELS: Record<string, string> = {
 
 const PLAN_NOTES: Record<string, string> = {
   demo: "15 minutes of recording credit, 720p, watermark, recordings kept for 48 hours.",
-  pro: "20 hours every month, 4K, no watermark, cloud backup opt-in, recordings kept for 30 days.",
+  pro: "20 hours every month, 4K, no watermark, optional cloud backup and 30 days of managed storage. When Pro ends, Demo’s 48-hour limit applies from the end of each managed recording. Download older recordings before Pro ends or they may be deleted immediately.",
   selfhost:
     "All paid tools included. Connect your LiveKit and R2 keys for unlimited recording without a watermark.",
 };

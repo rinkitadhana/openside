@@ -66,7 +66,7 @@ const pricingFaqs = [
   {
     question: "Can I cancel anytime?",
     answer:
-      "Yes. Cancel whenever you like and you keep Pro until the end of your current billing period.",
+      "Yes. You keep Pro until the end of your current billing period. Then Demo’s 48-hour limit applies from the end of each managed recording. Download anything you want to keep before Pro ends. Recordings already 48 hours old may be deleted immediately.",
   },
   {
     question: "Who handles payments?",
@@ -76,7 +76,7 @@ const pricingFaqs = [
   {
     question: "What happens when a recording expires?",
     answer:
-      "Recordings on our infrastructure are deleted automatically after your plan's retention window, so download anything you want to keep. Recordings in your own bucket are never deleted by us.",
+      "We automatically delete managed recordings after 30 days on Pro or 48 hours on Demo. Switching to Self-host leaves these deadlines in place. We never delete recordings in your own bucket.",
   },
 ];
 
