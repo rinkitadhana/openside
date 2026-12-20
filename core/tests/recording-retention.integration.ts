@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
+import { serializeBigInt } from "../src/utils/serialize.ts";
 
 // Only run against a disposable database. The sweep can remove expired test rows.
 const url = new URL(process.env.RETENTION_TEST_DATABASE_URL ?? "");
@@ -106,7 +107,7 @@ test("dashboard deadlines follow each take through storage switches and Pro expi
 				null: legacy,
 				...(managed ? { false: managed } : {}),
 			};
-			assert.deepEqual(actual, expected);
+			assert.deepEqual(serializeBigInt(actual), expected);
 		}
 	}
 

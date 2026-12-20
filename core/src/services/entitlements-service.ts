@@ -232,6 +232,31 @@ export async function readEntitlements(
 	return buildEntitlements(await billingUser(db, userId), selfHosted);
 }
 
+type RetentionSession = {
+	selfHosted: boolean | null;
+	startedAt: Date;
+	stoppedAt: Date | null;
+	status: string;
+};
+
+/** Resolve the owner's policy once per list. Only legacy takes follow the current switch. */
+export async function recordingExpiryForOwner(
+	db: Prisma.TransactionClient,
+	userId: string,
+) {
+	const user = await billingUser(db, userId);
+	const managed = buildEntitlements(user, false).retentionHours;
+	const legacy = buildEntitlements(user, null).retentionHours;
+	return (session: RetentionSession): Date | null | undefined => {
+		if (session.status === "ACTIVE") return undefined;
+		if (session.selfHosted) return null;
+		const hours = session.selfHosted === null ? legacy : managed;
+		if (hours === null) return null;
+		const endedAt = session.stoppedAt ?? session.startedAt;
+		return new Date(endedAt.getTime() + hours * 3_600_000);
+	};
+}
+
 /** Pass the recording's infrastructure stamp to keep its original limits. */
 export async function getEntitlements(
 	userId: string,
