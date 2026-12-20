@@ -138,12 +138,12 @@ const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
  * checkout metadata.userId -> customer external_id (we set it to user.id) ->
  * previously stored polarCustomerId -> customer email.
  */
-async function resolveUserForSubscription(
+async function requirePolarBuyer(
 	tx: Prisma.TransactionClient,
-	sub: PolarSubscription,
+	source: PolarSubscription | PolarOrder,
 ) {
 	const metadataUserId =
-		typeof sub.metadata?.userId === "string" ? sub.metadata.userId : null;
+		typeof source.metadata?.userId === "string" ? source.metadata.userId : null;
 	if (metadataUserId) {
 		const user = await tx.user.findUnique({
 			where: { id: metadataUserId },
@@ -151,13 +151,13 @@ async function resolveUserForSubscription(
 		if (user) return user;
 	}
 
-	const externalId = sub.customer?.external_id;
+	const externalId = source.customer?.external_id;
 	if (externalId) {
 		const user = await tx.user.findUnique({ where: { id: externalId } });
 		if (user) return user;
 	}
 
-	const customerId = sub.customer_id ?? sub.customer?.id;
+	const customerId = source.customer_id ?? source.customer?.id;
 	if (customerId) {
 		const user = await tx.user.findUnique({
 			where: { polarCustomerId: customerId },
@@ -165,13 +165,13 @@ async function resolveUserForSubscription(
 		if (user) return user;
 	}
 
-	const email = sub.customer?.email;
+	const email = source.customer?.email;
 	if (email) {
 		const user = await tx.user.findUnique({ where: { email } });
 		if (user) return user;
 	}
 
-	return null;
+	throw new Error(`[Polar] Could not match buyer for ${source.id}`);
 }
 
 function subscriptionBillingFields(sub: PolarSubscription) {
@@ -194,13 +194,7 @@ async function applySubscription(
 	sub: PolarSubscription,
 	eventType: string,
 ) {
-	const user = await resolveUserForSubscription(tx, sub);
-	if (!user) {
-		console.error(
-			`[Polar] ${eventType}: could not match subscription ${sub.id} to a user`,
-		);
-		return;
-	}
+	const user = await requirePolarBuyer(tx, sub);
 
 	if (eventType === "subscription.revoked") {
 		// Access ends NOW (refund/chargeback/failed payment past dunning).
@@ -283,16 +277,7 @@ async function grantTopUp(
 	order: PolarOrder,
 	seconds: number,
 ) {
-	const user = await resolveUserForSubscription(
-		tx,
-		order as unknown as PolarSubscription,
-	);
-	if (!user) {
-		console.error(
-			`[Polar] order.paid: could not match top-up order ${order.id} to a user`,
-		);
-		return;
-	}
+	const user = await requirePolarBuyer(tx, order);
 	const { count } = await tx.topUpOrder.createMany({
 		data: { id: order.id, userId: user.id, seconds },
 		skipDuplicates: true,
@@ -321,16 +306,7 @@ async function grantSelfHostLicense(
 	tx: Prisma.TransactionClient,
 	order: PolarOrder,
 ) {
-	const user = await resolveUserForSubscription(
-		tx,
-		order as unknown as PolarSubscription,
-	);
-	if (!user) {
-		console.error(
-			`[Polar] order.paid: could not match self-host order ${order.id} to a user`,
-		);
-		return;
-	}
+	const user = await requirePolarBuyer(tx, order);
 	await tx.user.update({
 		where: { id: user.id },
 		data: {

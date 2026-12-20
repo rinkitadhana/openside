@@ -59,3 +59,42 @@ test("a failed credit can be retried with the same delivery ID", async () => {
 		1,
 	);
 });
+
+for (const kind of ["top-up", "license", "subscription"]) {
+	test(`an unmatched ${kind} succeeds once the buyer exists`, async () => {
+		const user = buyer();
+		const event =
+			kind === "subscription"
+				? {
+						type: "subscription.active",
+						data: {
+							id: randomUUID(),
+							status: "active",
+							metadata: { userId: user.id },
+						},
+					}
+				: purchase(
+						user.id,
+						kind === "license" ? "test-license" : "test-five-hours",
+					);
+		const delivery = randomUUID();
+		const deliver = () => processPolarWebhook(delivery, event);
+		await assert.rejects(deliver, (error: Error) =>
+			error.message.includes(event.data.id),
+		);
+		assert.equal(
+			await prisma.processedWebhookEvent.count({ where: { id: delivery } }),
+			0,
+		);
+		await prisma.user.create({ data: user });
+		assert.equal(await deliver(), true);
+		assert.equal(await deliver(), false);
+		const updated = await prisma.user.findUniqueOrThrow({
+			where: { id: user.id },
+		});
+		if (kind === "license")
+			assert.equal(updated.selfHostOrderId, event.data.id);
+		else if (kind === "subscription") assert.equal(updated.plan, "PRO");
+		else assert.equal(updated.topUpSeconds, 18_000);
+	});
+}
