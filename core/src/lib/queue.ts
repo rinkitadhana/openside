@@ -6,7 +6,7 @@
  * scales independently of the API.
  *
  * GRACEFUL FALLBACK:
- * If REDIS_URL isn't set, `enqueue*` returns false and the caller runs the work
+ * If REDIS_URL isn't set, callers can skip the queue and run the work
  * in-process (the old behaviour). This keeps local dev and any not-yet-migrated
  * deploy working without Redis - you only get the scaling benefit once REDIS_URL
  * is configured AND the worker process is running.
@@ -517,28 +517,41 @@ export async function enqueueEditorPrepare(outputId: string): Promise<boolean> {
 	}
 }
 
-/** Enqueue an export render. One job per EditExport row. */
-export async function enqueueExport(exportId: string): Promise<boolean> {
-	if (!isQueueConfigured()) return false;
-	beginProducerOperation();
+/** Maintenance retries dispatch, so a Redis outage must end this attempt. */
+export async function enqueueExport(
+	exportId: string,
+): Promise<"published" | "failed"> {
+	if (!redisUrl) throw new Error("REDIS_URL is not set.");
+	const connection = new IORedis(redisUrl, {
+		lazyConnect: true,
+		maxRetriesPerRequest: 0,
+		retryStrategy: () => null,
+	});
+	connection.on("error", (error) =>
+		console.error("[Queue] export dispatch connection failed:", error),
+	);
+	const timeout = setTimeout(() => connection.disconnect(), 5000);
+	let queue: Queue<ExportJob> | undefined;
 	try {
-		const queue = getExportQueue();
+		await connection.connect();
+		queue = new Queue<ExportJob>(EXPORT_QUEUE, { connection });
 		const jobId = safeJobId("export", exportId);
-		await clearFinishedJob(queue, jobId);
-		await queue.add(
-			"export",
-			{ exportId },
-			{
-				jobId,
-				...DEFAULT_JOB_OPTS,
-				// A render is long; a retry restarts it, so keep retries few.
-				attempts: 2,
-			},
-		);
-		await wakeWorker(QUEUE_ROLES[EXPORT_QUEUE]);
-		return true;
+		const state = await queue.getJobState(jobId);
+		if (state === "failed" || state === "completed") return "failed";
+		if (state === "active") return "published";
+		if (state === "unknown") {
+			await queue.add(
+				"export",
+				{ exportId },
+				{ ...DEFAULT_JOB_OPTS, jobId, attempts: 2 },
+			);
+		}
+		void wakeWorker(QUEUE_ROLES[EXPORT_QUEUE]);
+		return "published";
 	} finally {
-		endProducerOperation();
+		clearTimeout(timeout);
+		if (connection.status !== "end") connection.disconnect();
+		await queue?.close();
 	}
 }
 
