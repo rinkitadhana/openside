@@ -1062,6 +1062,7 @@ export async function listExports(
 		},
 		data: {
 			status: "FAILED",
+			renderToken: null,
 			error: "The render stopped responding.",
 			finishedAt: new Date(),
 		},
@@ -1169,16 +1170,12 @@ export async function cancelOrDeleteExport(
 	sessionId: string,
 	exportId: string,
 ): Promise<"canceled" | "deleted" | null> {
-	const row = await prisma.editExport.findFirst({
-		where: { id: exportId, edit: { recordingSessionId: sessionId } },
-		select: { status: true, outputKey: true },
+	const target = { id: exportId, edit: { recordingSessionId: sessionId } };
+	const canceled = await prisma.editExport.updateMany({
+		where: { ...target, status: { in: ["QUEUED", "RENDERING"] } },
+		data: { status: "CANCELED", renderToken: null, finishedAt: new Date() },
 	});
-	if (!row) return null;
-	if (row.status === "QUEUED" || row.status === "RENDERING") {
-		await prisma.editExport.update({
-			where: { id: exportId },
-			data: { status: "CANCELED", finishedAt: new Date() },
-		});
+	if (canceled.count) {
 		await removeQueuedExport(exportId).catch((error) =>
 			console.error(
 				`[Editor] could not drop queued export ${exportId}:`,
@@ -1187,7 +1184,14 @@ export async function cancelOrDeleteExport(
 		);
 		return "canceled";
 	}
+	const row = await prisma.editExport.findFirst({
+		where: { ...target, status: { in: ["READY", "CANCELED", "FAILED"] } },
+		select: { status: true, outputKey: true },
+	});
+	if (!row) return null;
 	if (row.outputKey) await deleteObjects([row.outputKey]);
-	await prisma.editExport.delete({ where: { id: exportId } });
-	return "deleted";
+	const removed = await prisma.editExport.deleteMany({
+		where: { ...target, status: row.status },
+	});
+	return removed.count ? "deleted" : null;
 }
