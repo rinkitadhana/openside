@@ -156,3 +156,44 @@ test("a repeated full refund preserves the remaining balance", async () => {
 	});
 	assert.equal(updated.topUpSeconds, 900);
 });
+
+test("distinct simultaneous refunds deduct the same pack only once", async (t) => {
+	const user = buyer();
+	const otherCredit = 36_000;
+	await prisma.user.create({ data: { ...user, topUpSeconds: otherCredit } });
+	const event = purchase(user.id);
+	await processPolarWebhook(randomUUID(), event);
+	const refund = {
+		type: "order.refunded",
+		data: { ...event.data, status: "refunded" },
+	};
+	const deliveries = [randomUUID(), randomUUID()];
+	const pending: Promise<boolean>[] = [];
+	await prisma.$transaction(async (tx) => {
+		// Let both handlers observe the original purchase before either write commits.
+		await tx.$queryRaw`SELECT id FROM "TopUpOrder" WHERE id = ${event.data.id} FOR UPDATE`;
+		for (const id of deliveries) pending.push(processPolarWebhook(id, refund));
+		await t.waitFor(
+			async () => {
+				await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
+				const [row] = await tx.$queryRaw<{ waiting: number }[]>`
+				SELECT count(*)::int AS waiting FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'
+				AND query LIKE '%"TopUpOrder"%' AND pid <> pg_backend_pid()`;
+				assert.equal(row?.waiting, 2);
+			},
+			{ timeout: 3500 },
+		);
+	});
+	assert.deepEqual(await Promise.all(pending), [true, true]);
+	const updated = await prisma.user.findUniqueOrThrow({
+		where: { id: user.id },
+	});
+	assert.equal(updated.topUpSeconds, otherCredit);
+	const order = await prisma.topUpOrder.findUniqueOrThrow({
+		where: { id: event.data.id },
+	});
+	assert.equal(order.refunded, true);
+	for (const id of deliveries)
+		assert.equal(await processPolarWebhook(id, refund), false);
+});
