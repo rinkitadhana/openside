@@ -215,31 +215,39 @@ export function buildEntitlements(
 	};
 }
 
-/**
- * What the user may do. Pass `selfHosted` to judge a specific space/recording
- * by the infra it was stamped on (see infra-service) rather than the user's
- * current switch - a Pro user can flip between their own keys and ours, and
- * each recording keeps the limits of the side it actually ran on.
- */
+async function billingUser(db: Prisma.TransactionClient, userId: string) {
+	const user = await db.user.findUnique({
+		where: { id: userId },
+		select: USER_SELECT,
+	});
+	if (!user) throw new Error("USER_NOT_FOUND");
+	return user;
+}
+
+export async function readEntitlements(
+	db: Prisma.TransactionClient,
+	userId: string,
+	selfHosted?: boolean | null,
+): Promise<Entitlements> {
+	return buildEntitlements(await billingUser(db, userId), selfHosted);
+}
+
+/** Pass the recording's infrastructure stamp to keep its original limits. */
 export async function getEntitlements(
 	userId: string,
 	selfHosted?: boolean | null,
 ): Promise<Entitlements> {
-	const user = await prisma.user.findUnique({
-		where: { id: userId },
-		select: USER_SELECT,
-	});
-
-	if (!user) {
-		throw new Error("USER_NOT_FOUND");
-	}
-
-	// Lazily downgrade a lapsed PRO (canceled sub past its period end) so the
-	// stored plan converges with reality even if a webhook was missed.
+	const user = await billingUser(prisma, userId);
 	if (user.plan === "PRO" && !isProActive(user)) {
-		await prisma.user
-			.update({ where: { id: user.id }, data: { plan: "DEMO" } })
-			.catch(() => undefined);
+		const expired = await prisma.user.updateMany({
+			where: {
+				id: user.id,
+				plan: "PRO",
+				currentPeriodEnd: user.currentPeriodEnd,
+			},
+			data: { plan: "DEMO" },
+		});
+		if (!expired.count) return readEntitlements(prisma, userId, selfHosted);
 	}
 
 	return buildEntitlements(user, selfHosted);
