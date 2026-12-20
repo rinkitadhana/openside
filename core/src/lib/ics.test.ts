@@ -43,3 +43,29 @@ test("folding also preserves escaped descriptions and their join link", () => {
 		unfolded.includes(`DESCRIPTION:${escaped}\\nJoin: ${event.url}\r\n`),
 	);
 });
+
+for (const [name, parameter] of [
+	["Jane: Engineering", '"Jane: Engineering"'],
+	["Jane; Engineering", '"Jane; Engineering"'],
+	["Doe, Jane", '"Doe, Jane"'],
+	["Jane Doe", "Jane Doe"],
+	['Jane "JJ" Doe', "Jane ^'JJ^' Doe"],
+	["Jane^nDoe", "Jane^^nDoe"],
+	["Jane\r\nEngineering\rEast\nTeam", "Jane^nEngineering^nEast^nTeam"],
+	["Jane\\Doe", "Jane\\Doe"],
+	["研究室: 🎙️".repeat(12), `"${"研究室: 🎙️".repeat(12)}"`],
+] as const) {
+	test(`organizer address survives name ${JSON.stringify(name)}`, () => {
+		const calendar = buildIcs({
+			...event,
+			title: "Meeting",
+			organizerName: name,
+			organizerEmail: "jane@example.com",
+		});
+		const unfolded = calendar.replace(/\r\n[ \t]/g, "");
+		assert.equal(
+			unfolded.split("\r\n").find((line) => line.startsWith("ORGANIZER")),
+			`ORGANIZER;CN=${parameter}:mailto:jane@example.com`,
+		);
+	});
+}
