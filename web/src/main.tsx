@@ -16,7 +16,7 @@ import "@/styles/globals.css";
 // force-release the devices on leave. Must run before any getUserMedia call.
 installMediaTracker();
 
-function RouteError() {
+function RouteError(): never {
   throw useRouteError();
 }
 

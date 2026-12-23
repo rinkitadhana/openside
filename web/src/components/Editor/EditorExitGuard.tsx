@@ -5,7 +5,14 @@ import type { useAutosave } from "./useAutosave";
 type Autosave = ReturnType<typeof useAutosave>;
 
 export default function EditorExitGuard({ autosave }: { autosave: Autosave }) {
-  const blocker = useBlocker(autosave.hasUnsavedChanges);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (!autosave.hasUnsavedChanges()) return false;
+    return (
+      currentLocation.pathname !== nextLocation.pathname ||
+      new URLSearchParams(currentLocation.search).get("edit") !==
+        new URLSearchParams(nextLocation.search).get("edit")
+    );
+  });
   if (blocker.state !== "blocked") return null;
   return (
     <ExitDialog

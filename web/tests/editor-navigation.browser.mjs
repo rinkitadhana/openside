@@ -60,6 +60,7 @@ async function open(t, failure) {
     const request = route.request();
     if (request.method() === "PUT") {
       saves.push(request.postDataJSON());
+      if (typeof failure === "function") await failure(saves.length);
       if (failure === "offline") return route.abort("internetdisconnected");
       if (failure === "conflict")
         return route.fulfill({ status: 409, json: {} });
@@ -68,6 +69,7 @@ async function open(t, failure) {
     if (new URL(request.url()).pathname !== "/api/editor/take")
       return route.fulfill({ status: 404, json: {} });
     const data = await page.evaluate(() => window.project);
+    data.edit.id = new URL(request.url()).searchParams.get("edit") ?? "main";
     await route.fulfill({ json: { data } });
   });
   page.on("console", (msg) => {
@@ -92,6 +94,9 @@ async function open(t, failure) {
     page,
     back,
     saves,
+    disconnect: () => {
+      failure = "offline";
+    },
     connect: () => {
       failure = null;
     },
@@ -101,7 +106,6 @@ async function open(t, failure) {
 test("offline exit keeps the cut and retries before opening the project", async (t) => {
   const { page, back, saves, connect } = await open(t, "offline");
   await back.click();
-  await page.waitForURL("**/edit/take");
   await page.getByText("Retry save").waitFor();
   assert.equal(new URL(page.url()).pathname, "/edit/take");
   assert.equal(saves.length, 1);
@@ -110,6 +114,26 @@ test("offline exit keeps the cut and retries before opening the project", async 
   await page.getByText("Retry save").click();
   await page.waitForURL("**/dashboard/project/screen/take");
   assert.deepEqual(saves[1], saves[0]);
+  assert.equal(saves[1].state.cuts.length, 1);
+});
+
+test("same-edit history keeps the pending cut and the native unload warning", async (t) => {
+  const { page, back, saves } = await open(t, "offline");
+  await page.getByText("Details", { exact: true }).click();
+  await page.waitForURL("**/edit/take#details");
+  await page.goBack();
+  await page.waitForURL("**/edit/take");
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(
+    await page.evaluate(
+      () =>
+        !window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ),
+    true,
+  );
+  await back.click();
+  await page.getByText("Retry save").waitFor();
+  assert.equal(saves.at(-1).state.cuts.length, 1);
 });
 
 test("Back after a conflict stays until explicit discard", async (t) => {
@@ -122,4 +146,47 @@ test("Back after a conflict stays until explicit discard", async (t) => {
   await page.getByText("Discard changes").click();
   await page.getByText("Open editor").waitFor();
   assert.equal(saves.length, 1);
+});
+
+test("Forward can be canceled and offline changes are discarded only on request", async (t) => {
+  const { page, back, saves, disconnect } = await open(t);
+  await back.click();
+  await page.waitForURL("**/dashboard/project/screen/take");
+  assert.equal(saves.length, 1);
+  await page.goBack();
+  await back.waitFor();
+  disconnect();
+  await page.evaluate(() => window.cut());
+  await page.goForward();
+  await page.getByText("Retry save").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal((await page.evaluate(() => window.cuts())).length, 1);
+  await page.goForward();
+  await page.getByText("Discard changes").click();
+  await page.waitForURL("**/dashboard/project/screen/take");
+  assert.equal(saves.length, 3);
+});
+
+test("switching edits drains a second cut made while the save is in flight", async (t) => {
+  const release = Promise.withResolvers();
+  const { page, saves } = await open(t, async (count) => {
+    if (count === 1) {
+      await release.promise;
+    }
+  });
+  const started = page.waitForRequest((request) => request.method() === "PUT");
+  await page
+    .locator("select")
+    .filter({ has: page.locator("option[value=clip]") })
+    .selectOption("clip");
+  await started;
+  assert.equal(new URL(page.url()).search, "");
+  await page.evaluate(() => window.cut(4000));
+  release.resolve();
+  await page.waitForURL("**/edit/take?edit=clip");
+  assert.equal(saves.length, 2);
+  assert.equal(saves[1].version, 2);
+  assert.equal(saves[1].state.cuts.length, 2);
+  assert.equal(saves[1].editId, "main");
 });

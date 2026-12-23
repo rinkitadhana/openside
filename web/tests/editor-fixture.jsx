@@ -7,7 +7,8 @@ import { defaultEditState } from "@editor-shared/types";
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
-window.cut = () => useEditStore.getState().cutRange(1000, 2000);
+window.cut = (start = 1000) =>
+  useEditStore.getState().cutRange(start, start + 1000);
 window.cuts = () => useEditStore.getState().cuts;
 window.project = {
   sessionId: "take",
@@ -17,7 +18,10 @@ window.project = {
     { id: "track", name: "Host", url: "", durationMs: 10000, offsetMs: 0 },
   ],
   edit: { id: "main", state: defaultEditState(), version: 1 },
-  edits: [{ id: "main", name: "Main", kind: "main" }],
+  edits: [
+    { id: "main", name: "Main", kind: "main" },
+    { id: "clip", name: "Clip", kind: "clip" },
+  ],
   fps: 30,
   maxQuality: 1080,
 };
@@ -29,7 +33,15 @@ export function AppProviders({ children }) {
 export default function App() {
   return (
     <Routes>
-      <Route path="/edit/:sessionId" element={<EditorPage />} />
+      <Route
+        path="/edit/:sessionId"
+        element={
+          <>
+            <Link to="#details">Details</Link>
+            <EditorPage />
+          </>
+        }
+      />
       <Route path="*" element={<Link to="/edit/take">Open editor</Link>} />
     </Routes>
   );
