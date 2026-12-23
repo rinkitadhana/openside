@@ -8,8 +8,11 @@ import { ScreenRecordingCard } from "./ScreenRecordingsSection";
 
 const RecentProjectsSection = () => {
   const navigate = useNavigate();
-  const { data: spaces = [], isLoading: spacesLoading } =
-    useGetUserSpaces("hosted");
+  const { data: spaces = [], isLoading: spacesLoading } = useGetUserSpaces({
+    filter: "hosted",
+    view: "projects",
+    limit: 4,
+  });
   const { data: screenRecordings = [], isLoading: screenLoading } =
     useScreenRecordings();
   const isLoading = spacesLoading || screenLoading;

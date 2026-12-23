@@ -1,5 +1,5 @@
 import { Clapperboard } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { backdropMotion, panelMotion, usePresence } from "@/hooks/usePresence";
 import {
@@ -885,9 +885,14 @@ const SpaceOutputs = ({
           ) : (
             <TrackPlayer output={activeOutput} />
           )}
-          {canManage && entitlements?.studioPreview === true && activeTake.session?.studioDraftTranscript && (
-            <StudioDraftTranscript key={activeTake.id} sessionId={activeTake.id} />
-          )}
+          {canManage &&
+            entitlements?.studioPreview === true &&
+            activeTake.session?.studioDraftTranscript && (
+              <StudioDraftTranscript
+                key={activeTake.id}
+                sessionId={activeTake.id}
+              />
+            )}
           {/* Keyed per recording so an unsaved edit never carries across. */}
           <RecordingDescription
             key={activeTake.id}
@@ -988,7 +993,9 @@ const ProjectsListHeading = ({ editorEntry }: { editorEntry: boolean }) => (
         "Open a project, then choose Edit on the recording you want to edit."
       ) : (
         <>
-          <span className="sm:hidden">Preview and download your recordings.</span>
+          <span className="sm:hidden">
+            Preview and download your recordings.
+          </span>
           <span className="hidden sm:inline">
             Your recordings, ready to preview and download.
           </span>
@@ -1482,27 +1489,23 @@ const RecordingsLibrary = ({
       },
       { replace: true },
     );
-  const [visibleSpaceCount, setVisibleSpaceCount] = useState(PROJECTS_PER_PAGE);
-  const { data: spaces, isLoading } = useGetUserSpaces("hosted");
+  const {
+    data: spacesWithRecordings = [],
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useGetUserSpaces({
+    filter: "hosted",
+    view: "projects",
+    limit: PROJECTS_PER_PAGE,
+  });
   const { data: screenRecordings, isLoading: areScreenRecordingsLoading } =
     useScreenRecordings();
   const screenRecs = screenRecordings ?? [];
   // Uploads live in their own section, split from live screen captures.
   const recordedScreenRecs = screenRecs.filter((rec) => !rec.uploaded);
   const uploadedRecs = screenRecs.filter((rec) => rec.uploaded);
-
-  const spacesWithRecordings = useMemo(
-    () =>
-      (spaces ?? []).filter(
-        (space) => (space._count?.recordingSessions ?? 0) > 0,
-      ),
-    [spaces],
-  );
-  const visibleSpaces = spacesWithRecordings.slice(0, visibleSpaceCount);
-  const remainingSpaces = Math.max(
-    0,
-    spacesWithRecordings.length - visibleSpaces.length,
-  );
 
   const activeFilterLabel =
     PROJECT_FILTERS.find((item) => item.value === filter)?.label ?? "";
@@ -1612,7 +1615,7 @@ const RecordingsLibrary = ({
             </h2>
           </div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
-            {visibleSpaces.map((space) => (
+            {spacesWithRecordings.map((space) => (
               <ProjectCard
                 key={space.id}
                 space={space}
@@ -1621,22 +1624,15 @@ const RecordingsLibrary = ({
               />
             ))}
           </div>
-          {remainingSpaces > 0 && (
+          {hasNextPage && (
             <div className="flex justify-center pt-1">
               <button
                 type="button"
-                onClick={() =>
-                  setVisibleSpaceCount((count) =>
-                    Math.min(
-                      count + PROJECTS_PER_PAGE,
-                      spacesWithRecordings.length,
-                    ),
-                  )
-                }
+                onClick={() => void fetchNextPage()}
+                disabled={isFetchingNextPage}
                 className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-primary px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
               >
-                Show more
-                <span className="text-fg-subtle">({remainingSpaces} more)</span>
+                {isFetchingNextPage ? "Loading…" : "Show more"}
                 <FiChevronDown size={14} />
               </button>
             </div>

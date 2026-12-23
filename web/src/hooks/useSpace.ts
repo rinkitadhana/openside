@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import axios from "axios";
 import api from "@/lib/axiosInstance";
 import { SETTINGS_MUTATION_KEY } from "@/hooks/useProfile";
@@ -16,7 +22,7 @@ type CachedSpace = SpaceResponse["data"] | null;
 
 const mergeSpaceUpdate = (
   current: CachedSpace | undefined,
-  update: Partial<SpaceResponse["data"]>
+  update: Partial<SpaceResponse["data"]>,
 ): CachedSpace | undefined => {
   if (!current) return current;
 
@@ -66,7 +72,10 @@ export const useScheduleSpace = () => {
 
   return useMutation({
     mutationFn: async (payload: ScheduleSpacePayload) => {
-      const { data } = await api.post<SpaceResponse>("/space/schedule", payload);
+      const { data } = await api.post<SpaceResponse>(
+        "/space/schedule",
+        payload,
+      );
       return data.data;
     },
     onSuccess: () => {
@@ -87,7 +96,7 @@ export const useUpdateSpace = (spaceId: string) => {
     mutationFn: async (payload: UpdateSpacePayload) => {
       const { data } = await api.patch<SpaceResponse>(
         `/space/${spaceId}`,
-        payload
+        payload,
       );
       return data.data;
     },
@@ -112,11 +121,11 @@ export const useUpdateSpace = (spaceId: string) => {
 
       queryClient.setQueryData<CachedSpace>(
         ["space", spaceId],
-        applyOptimisticUpdate
+        applyOptimisticUpdate,
       );
       queryClient.setQueriesData<CachedSpace>(
         { queryKey: ["space-by-code"] },
-        applyOptimisticUpdate
+        applyOptimisticUpdate,
       );
 
       return { previousSpace, previousSpacesByCode };
@@ -131,11 +140,11 @@ export const useUpdateSpace = (spaceId: string) => {
     },
     onSuccess: (space) => {
       queryClient.setQueryData<CachedSpace>(["space", spaceId], (current) =>
-        mergeSpaceUpdate(current, space)
+        mergeSpaceUpdate(current, space),
       );
       queryClient.setQueryData<CachedSpace>(
         ["space-by-code", space.joinCode],
-        (current) => mergeSpaceUpdate(current, space)
+        (current) => mergeSpaceUpdate(current, space),
       );
     },
     onSettled: () => {
@@ -209,14 +218,14 @@ export const useGetSpaceById = (spaceId: string, enabled: boolean = true) => {
 
 export const useGetSpaceByJoinCode = (
   joinCode: string,
-  enabled: boolean = true
+  enabled: boolean = true,
 ) => {
   return useQuery({
     queryKey: ["space-by-code", joinCode],
     queryFn: async () => {
       try {
         const { data } = await api.get<SpaceResponse>(
-          `/space/code/${joinCode}`
+          `/space/code/${joinCode}`,
         );
         return data.data || null;
       } catch (error) {
@@ -257,13 +266,28 @@ export const useSendSpaceInvite = (spaceId: string) =>
 // - they almost always succeed, so the UI updates instantly and only rolls back
 // if the request actually fails. `["spaces"]` covers every cached list variant
 // (hosted / participated / all).
-type SpacesSnapshot = [readonly unknown[], Space[] | undefined][];
+type SpacePages = InfiniteData<UserSpacesResponse["data"]>;
+
+const updateSpacePages = (
+  data: SpacePages | undefined,
+  update: (spaces: Space[]) => Space[],
+) =>
+  data && {
+    ...data,
+    pages: data.pages.map((page) => ({ ...page, spaces: update(page.spaces) })),
+  };
 
 export const useRenameSpace = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ spaceId, title }: { spaceId: string; title: string }) => {
+    mutationFn: async ({
+      spaceId,
+      title,
+    }: {
+      spaceId: string;
+      title: string;
+    }) => {
       await api.patch(`/space/${spaceId}`, { title });
     },
     onMutate: async ({ spaceId, title }) => {
@@ -271,16 +295,18 @@ export const useRenameSpace = () => {
         queryClient.cancelQueries({ queryKey: ["spaces"] }),
         queryClient.cancelQueries({ queryKey: ["space", spaceId] }),
       ]);
-      const previous = queryClient.getQueriesData<Space[]>({
+      const previous = queryClient.getQueriesData<SpacePages>({
         queryKey: ["spaces"],
-      }) as SpacesSnapshot;
+      });
       const previousSpace = queryClient.getQueryData<Space | null>([
         "space",
         spaceId,
       ]);
-      queryClient.setQueriesData<Space[]>({ queryKey: ["spaces"] }, (spaces) =>
-        spaces?.map((space) =>
-          space.id === spaceId ? { ...space, title } : space,
+      queryClient.setQueriesData<SpacePages>({ queryKey: ["spaces"] }, (data) =>
+        updateSpacePages(data, (spaces) =>
+          spaces.map((space) =>
+            space.id === spaceId ? { ...space, title } : space,
+          ),
         ),
       );
       queryClient.setQueryData<Space | null>(["space", spaceId], (space) =>
@@ -313,11 +339,13 @@ export const useDeleteSpace = () => {
     },
     onMutate: async (spaceId) => {
       await queryClient.cancelQueries({ queryKey: ["spaces"] });
-      const previous = queryClient.getQueriesData<Space[]>({
+      const previous = queryClient.getQueriesData<SpacePages>({
         queryKey: ["spaces"],
-      }) as SpacesSnapshot;
-      queryClient.setQueriesData<Space[]>({ queryKey: ["spaces"] }, (spaces) =>
-        spaces?.filter((space) => space.id !== spaceId),
+      });
+      queryClient.setQueriesData<SpacePages>({ queryKey: ["spaces"] }, (data) =>
+        updateSpacePages(data, (spaces) =>
+          spaces.filter((space) => space.id !== spaceId),
+        ),
       );
       return { previous };
     },
@@ -333,20 +361,31 @@ export const useDeleteSpace = () => {
 };
 
 export const useGetUserSpaces = (
-  filter: "hosted" | "participated" | "all" = "all"
+  options: {
+    view: "upcoming" | "missed" | "projects" | "calendar";
+    filter?: "hosted" | "participated" | "all";
+    limit?: number;
+    from?: string;
+    to?: string;
+  },
+  enabled = true,
 ) => {
   const { isLoaded, isSignedIn } = useClerkAuth();
 
-  return useQuery({
-    queryKey: ["spaces", "user", filter],
-    queryFn: async () => {
+  return useInfiniteQuery({
+    queryKey: ["spaces", "user", options],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) => {
       const { data } = await api.get<UserSpacesResponse>("/space/user", {
-        params: { filter },
+        params: { ...options, cursor: pageParam },
         timeout: 30000,
+        signal,
       });
-      return data.data.spaces;
+      return data.data;
     },
-    enabled: isLoaded && !!isSignedIn,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    select: (data) => data.pages.flatMap((page) => page.spaces),
+    enabled: enabled && isLoaded && !!isSignedIn,
     staleTime: 30000,
     retry: 1,
   });

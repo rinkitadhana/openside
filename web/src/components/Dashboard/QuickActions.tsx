@@ -64,7 +64,13 @@ const QuickActions = () => {
   });
 
   // "all" also brings in scheduled sessions other hosts invited you to.
-  const { data: spaces = [], isLoading } = useGetUserSpaces("all");
+  const {
+    data: spaces = [],
+    isLoading,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useGetUserSpaces({ view: "upcoming" });
   const { data: me } = useGetMe();
   const now = Date.now();
   const upcoming = spaces
@@ -270,6 +276,17 @@ const QuickActions = () => {
           </div>
         )}
       </div>
+
+      {hasNextPage && (
+        <button
+          type="button"
+          onClick={() => void fetchNextPage()}
+          disabled={isFetchingNextPage}
+          className="mx-auto rounded-lg border border-border px-4 py-2 text-sm hover:bg-muted"
+        >
+          {isFetchingNextPage ? "Loading…" : "Show more upcoming sessions"}
+        </button>
+      )}
 
       <ScheduleModal
         open={isScheduleOpen}
