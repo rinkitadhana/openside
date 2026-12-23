@@ -430,7 +430,7 @@ class ChunkUploadQueue {
     ) {
       const { after, newestAllowed } = this.recovery;
       const page = await getChunkPage(after, RECOVERY_PAGE_SIZE);
-      const last = page.at(-1);
+      const last = page[page.length - 1];
       if (last && page.length === RECOVERY_PAGE_SIZE) {
         this.recovery.after = {
           participantRecordingId: last.participantRecordingId,
@@ -493,24 +493,28 @@ class ChunkUploadQueue {
     timeoutMs = 15000,
   ): Promise<void> {
     this.discarded.add(recordingSessionId);
-    this.items = this.items.filter((item) => {
-      if (item.recordingSessionId !== recordingSessionId || item.inFlight) {
-        return true;
-      }
-      return false;
-    });
+    this.items = this.items.filter(
+      (item) => item.recordingSessionId !== recordingSessionId || item.inFlight,
+    );
     this.listener.onPending(this.items.length);
 
-    // Later pages may still exist only on disk.
-    await deleteSessionChunks(recordingSessionId).catch((error) =>
-      console.error(
-        "[ChunkUploader] could not clear discarded session:",
-        error,
-      ),
-    );
+    // Later pages may still exist only on disk. If another tab blocks the
+    // upgrade, cleanup continues in the background after the discard deadline.
+    let cleaning = true;
+    void deleteSessionChunks(recordingSessionId)
+      .catch((error) =>
+        console.error(
+          "[ChunkUploader] could not clear discarded session:",
+          error,
+        ),
+      )
+      .finally(() => {
+        cleaning = false;
+      });
     void this.refill();
     const start = Date.now();
     while (
+      cleaning ||
       this.pendingEnqueues > 0 ||
       this.items.some((item) => item.recordingSessionId === recordingSessionId)
     ) {

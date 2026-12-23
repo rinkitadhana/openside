@@ -263,3 +263,30 @@ test("discard during PUT removes queued and unread pages but keeps other session
   assert.equal(await page.evaluate(() => window.hasChunk("recent:0")), true);
   assert.deepEqual(presigns, [0]);
 });
+
+test("a blocked database upgrade cannot hold discard past its deadline", async (t) => {
+  const { page } = await fixture(t);
+  await seed(page, 1);
+  await page.clock.install();
+  await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("openside-recordings");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    window.unblock = () => db.close();
+    const blocked = new Promise((resolve) => {
+      db.onversionchange = () => resolve();
+    });
+    window.discardDone = false;
+    void window.uploader.discardSession("session").then(() => {
+      window.discardDone = true;
+    });
+    await blocked;
+  });
+  assert.equal(await page.evaluate(() => window.discardDone), false);
+  await page.clock.fastForward(16000);
+  assert.equal(await page.evaluate(() => window.discardDone), true);
+  await page.evaluate(() => window.unblock());
+  await page.waitForFunction(async () => !(await window.hasChunk("track:0")));
+});
