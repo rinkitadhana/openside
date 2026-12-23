@@ -1,6 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import {
+  createBrowserRouter,
+  RouterProvider,
+  useRouteError,
+} from "react-router-dom";
 import App from "./App";
 import ErrorBoundary from "@/components/shared/ErrorBoundary";
 import { AppProviders } from "@/components/shared/AppProviders";
@@ -12,13 +16,20 @@ import "@/styles/globals.css";
 // force-release the devices on leave. Must run before any getUserMedia call.
 installMediaTracker();
 
+function RouteError(): never {
+  throw useRouteError();
+}
+
+// Keep the existing route tree and let the editor block history transitions.
+const router = createBrowserRouter([
+  { path: "*", element: <App />, ErrorBoundary: RouteError },
+]);
+
 const app = (
   <StrictMode>
     <ErrorBoundary>
       <AppProviders>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </AppProviders>
     </ErrorBoundary>
   </StrictMode>

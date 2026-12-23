@@ -8,6 +8,13 @@ export type SaveStatus = "saved" | "pending" | "saving" | "error" | "conflict";
 const DEBOUNCE_MS = 800;
 const RETRY_MS = 5000;
 
+interface SaveControls {
+  hasUnsavedChanges: () => boolean;
+  discard: () => void;
+  setRetryPaused: (paused: boolean) => void;
+  flush: () => Promise<boolean>;
+}
+
 /**
  * Saves the edit shortly after every change. Only the latest state is ever
  * sent; a change made mid-request is saved right after it returns. Every save
@@ -20,13 +27,9 @@ const RETRY_MS = 5000;
 export function useAutosave(
   sessionId: string,
   ready: boolean,
-): { status: SaveStatus; flush: () => Promise<boolean> } {
+): { status: SaveStatus } & SaveControls {
   const [status, setStatus] = useState<SaveStatus>("saved");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlight = useRef<Promise<void> | null>(null);
-  const dirty = useRef(false);
-  const conflict = useRef(false);
-  const runRef = useRef<() => Promise<void>>(async () => undefined);
+  const controls = useRef<SaveControls | null>(null);
 
   useEffect(() => {
     if (!ready) return;
@@ -35,49 +38,78 @@ export function useAutosave(
     let version = initialVersion;
     let latest = editStateOf(useEditStore.getState());
     let mounted = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight: Promise<boolean> | null = null;
+    let dirty = false;
+    let conflict = false;
+    let paused = false;
+    let discarded = false;
     const sendLatest = () =>
       saveEdit(sessionId, { editId, version, state: latest });
 
     const schedule = (delay: number) => {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void run(), delay);
+      clearTimeout(timer);
+      if (!paused) timer = setTimeout(() => void run(), delay);
     };
 
-    const run = async (): Promise<void> => {
-      if (conflict.current) return;
-      if (inFlight.current) return inFlight.current;
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      dirty.current = false;
+    const run = async (): Promise<boolean> => {
+      if (discarded || conflict || !mounted) return false;
+      if (inFlight) return inFlight;
+      if (!dirty) return true;
+      clearTimeout(timer);
+      dirty = false;
       setStatus("saving");
-      inFlight.current = (async () => {
+      inFlight = (async () => {
         try {
           const result = await sendLatest();
           if (!result.ok) {
-            conflict.current = true;
-            dirty.current = true;
-            if (mounted) setStatus("conflict");
-            return;
+            conflict = true;
+            dirty = true;
+            if (mounted && !discarded) setStatus("conflict");
+            return false;
           }
           version = result.version;
-          if (mounted) {
+          if (mounted && !discarded) {
             useEditMeta.setState({ version });
-            if (dirty.current) schedule(0);
+            if (dirty) schedule(0);
             else setStatus("saved");
           }
+          return true;
         } catch {
-          dirty.current = true;
-          if (mounted) {
+          dirty = true;
+          if (mounted && !discarded) {
             setStatus("error");
             schedule(RETRY_MS);
           }
+          return false;
         } finally {
-          inFlight.current = null;
+          inFlight = null;
         }
       })();
-      return inFlight.current;
+      return inFlight;
     };
-    runRef.current = run;
+
+    controls.current = {
+      hasUnsavedChanges: () => !discarded && (dirty || !!inFlight),
+      discard() {
+        discarded = true;
+        clearTimeout(timer);
+        setStatus("saved");
+      },
+      setRetryPaused(value) {
+        paused = value;
+        if (paused) clearTimeout(timer);
+        else if (dirty && !conflict && !discarded && !inFlight)
+          schedule(RETRY_MS);
+      },
+      async flush() {
+        // Drain edits made during a successful request, but surface failures immediately.
+        while (dirty || inFlight) {
+          if (!(await run())) return false;
+        }
+        return mounted && !discarded;
+      },
+    };
 
     const unsubscribe = useEditStore.subscribe((state, prev) => {
       if (
@@ -94,36 +126,37 @@ export function useAutosave(
         return;
       }
       latest = editStateOf(state);
-      dirty.current = true;
-      if (conflict.current) return;
+      dirty = true;
+      if (conflict || discarded) return;
       setStatus((s) => (s === "error" ? s : "pending"));
       schedule(DEBOUNCE_MS);
     });
 
     return () => {
       mounted = false;
+      controls.current = null;
       unsubscribe();
-      if (timer.current) clearTimeout(timer.current);
-      // Leaving the editor inside the app: send what's left, best effort.
-      void Promise.resolve(inFlight.current)
+      clearTimeout(timer);
+      // Best effort for unmounts outside the router, never after explicit discard.
+      void Promise.resolve(inFlight)
         .then(() => {
-          if (dirty.current && !conflict.current) return sendLatest();
+          if (dirty && !conflict && !discarded) return sendLatest();
         })
         .catch(() => undefined);
     };
   }, [sessionId, ready]);
 
-  const flush = useCallback(async () => {
-    // Keep saving until nothing is left (a change can land mid-request).
-    for (let i = 0; i < 5; i++) {
-      if (conflict.current) return false;
-      if (inFlight.current) await inFlight.current;
-      else if (dirty.current) await runRef.current();
-      else return true;
-    }
-    return !dirty.current && !conflict.current;
-  }, []);
+  const flush = useCallback(async () => controls.current?.flush() ?? true, []);
+  const hasUnsavedChanges = useCallback(
+    () => controls.current?.hasUnsavedChanges() ?? false,
+    [],
+  );
+  const discard = useCallback(() => controls.current?.discard(), []);
+  const setRetryPaused = useCallback(
+    (paused: boolean) => controls.current?.setRetryPaused(paused),
+    [],
+  );
 
   useUnloadWarning(status !== "saved");
-  return { status, flush };
+  return { status, flush, hasUnsavedChanges, discard, setRetryPaused };
 }
