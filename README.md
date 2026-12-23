@@ -234,6 +234,16 @@ recording in the editor. The export should reach **Ready** and download successf
 
 Issues and PRs are always welcome. Before opening a PR, test your changes properly, and include screenshots plus the reasoning behind it so it's clear why the change is worth merging.
 
+Run `pnpm test` from `core` or `web` for that package's Node tests. From
+`core`, run `pnpm test:audio` with Bun installed. From `web`, install Chromium
+with `pnpm exec playwright install chromium` and run `pnpm test:browser`.
+The core media tests need FFmpeg, which the `ffmpeg-static` dependency provides
+when its install script runs.
+
+Run `pnpm test:integration` from `core` against disposable local databases.
+The [CI workflow](.github/workflows/ci.yml) lists the database names and test
+variables and shows how to apply migrations and provision Redis.
+
 ---
 
 ## License
