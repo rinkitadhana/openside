@@ -30,7 +30,8 @@ import api from "@/lib/axiosInstance";
 import {
   buildChunkId,
   deleteChunk,
-  getAllChunks,
+  deleteSessionChunks,
+  getChunkPage,
   hasChunk,
   purgeStaleChunks,
   putChunk,
@@ -106,6 +107,7 @@ const MAX_HARD_FAILURES = 20;
  *  get GC'd so they can never accumulate. Long enough to upload a crashed
  *  tab's buffer when its owner opens the app again later. */
 const STALE_CHUNK_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+const RECOVERY_PAGE_SIZE = 32;
 
 /** Min gap between progress updates, so a fast upload doesn't re-render (and
  *  re-broadcast) on every progress event. */
@@ -262,6 +264,11 @@ class ChunkUploadQueue {
   // awaiting the IndexedDB write), so waitUntilDrained() can't see a false
   // "empty" queue for a chunk that's mid-persist.
   private pendingEnqueues = 0;
+  private recovery?: {
+    newestAllowed: number;
+    after?: Pick<BufferedChunk, "participantRecordingId" | "sequenceNumber">;
+  };
+  private filling?: Promise<void>;
   // Uploaded sequence numbers per recording (a Set, so a chunk queued twice
   // can never inflate the count).
   private uploadedSeqs = new Map<string, Set<number>>();
@@ -297,6 +304,7 @@ class ChunkUploadQueue {
   revive() {
     if (!this.disposed) return;
     this.disposed = false;
+    void this.refill();
     this.pump();
   }
 
@@ -376,52 +384,91 @@ class ChunkUploadQueue {
     }
   }
 
-  async resumeOrphans(options: ResumeOrphansOptions = {}): Promise<void> {
-    // GC dead orphans first: chunks from a session that ended long ago.
-    try {
-      const purged = await purgeStaleChunks(STALE_CHUNK_TTL_MS);
-      if (purged > 0) {
-        console.warn(
-          `[ChunkUploader] purged ${purged} stale orphaned chunk(s)`,
-        );
-      }
-    } catch (error) {
-      console.error("[ChunkUploader] failed to purge stale chunks:", error);
-    }
+  async resumeOrphans({
+    minAgeMs = 0,
+  }: ResumeOrphansOptions = {}): Promise<void> {
+    if (this.filling) return this.filling;
+    this.recovery ??= {
+      newestAllowed: minAgeMs > 0 ? Date.now() - minAgeMs : Infinity,
+    };
+    return this.refill();
+  }
 
-    let all: BufferedChunk[] = [];
-    try {
-      all = await getAllChunks();
-    } catch (error) {
-      console.error(
-        "[ChunkUploader] failed to read IndexedDB on resume:",
-        error,
-      );
+  private refill() {
+    if (this.filling) return this.filling;
+    if (
+      !this.recovery ||
+      this.disposed ||
+      this.items.length > RECOVERY_PAGE_SIZE
+    )
       return;
-    }
-    if (all.length === 0) return;
+    this.filling = this.readPages()
+      .catch((error) => {
+        this.recovery = undefined;
+        console.error(
+          "[ChunkUploader] failed to resume buffered chunks:",
+          error,
+        );
+      })
+      .finally(() => {
+        this.filling = undefined;
+      });
+    return this.filling;
+  }
 
-    const minAgeMs = options.minAgeMs ?? 0;
-    const newestAllowed = Date.now() - minAgeMs;
-    const existingIds = new Set(this.items.map((item) => item.id));
-    for (const chunk of all) {
-      const scope = chunk.uploadScope ?? "space";
-      if (scope !== this.endpoints.scope) continue;
-      if (minAgeMs > 0 && chunk.createdAt > newestAllowed) continue;
-      // Don't re-queue a chunk we already set aside this session.
-      if (this.setAside.has(chunk.id)) continue;
-      if (existingIds.has(chunk.id)) continue;
-      this.items.push(this.toItem(chunk, true));
+  private async readPages() {
+    if (!this.recovery?.after) {
+      await purgeStaleChunks(STALE_CHUNK_TTL_MS).catch((error) =>
+        console.error("[ChunkUploader] failed to purge stale chunks:", error),
+      );
     }
-    this.listener.onPending(this.items.length);
-    this.pump();
+    // Keep at most two pages queued. Network backoff leaves the rest on disk.
+    while (
+      this.recovery &&
+      !this.disposed &&
+      this.items.length <= RECOVERY_PAGE_SIZE
+    ) {
+      const { after, newestAllowed } = this.recovery;
+      const page = await getChunkPage(after, RECOVERY_PAGE_SIZE);
+      const last = page.at(-1);
+      if (last && page.length === RECOVERY_PAGE_SIZE) {
+        this.recovery.after = {
+          participantRecordingId: last.participantRecordingId,
+          sequenceNumber: last.sequenceNumber,
+        };
+      } else {
+        this.recovery = undefined;
+      }
+      for (const chunk of page) {
+        if (chunk.createdAt == null) {
+          void deleteChunk(chunk.id).catch(() => undefined);
+          continue;
+        }
+        if (
+          (chunk.uploadScope ?? "space") !== this.endpoints.scope ||
+          chunk.createdAt > newestAllowed ||
+          this.discarded.has(chunk.recordingSessionId) ||
+          this.setAside.has(chunk.id) ||
+          this.items.some((item) => item.id === chunk.id)
+        )
+          continue;
+        this.items.push(this.toItem(chunk, true));
+      }
+      this.listener.onPending(this.items.length);
+      this.pump();
+    }
   }
 
   waitUntilDrained(timeoutMs = 120000): Promise<boolean> {
     const start = Date.now();
     return new Promise((resolve) => {
       const check = () => {
-        if (this.pendingEnqueues === 0 && this.items.length === 0) {
+        if (
+          !this.recovery &&
+          !this.filling &&
+          this.pendingEnqueues === 0 &&
+          this.items.length === 0
+        ) {
           resolve(true);
           return;
         }
@@ -450,11 +497,18 @@ class ChunkUploadQueue {
       if (item.recordingSessionId !== recordingSessionId || item.inFlight) {
         return true;
       }
-      void deleteChunk(item.id).catch(() => undefined);
       return false;
     });
     this.listener.onPending(this.items.length);
 
+    // Later pages may still exist only on disk.
+    await deleteSessionChunks(recordingSessionId).catch((error) =>
+      console.error(
+        "[ChunkUploader] could not clear discarded session:",
+        error,
+      ),
+    );
+    void this.refill();
     const start = Date.now();
     while (
       this.pendingEnqueues > 0 ||
@@ -539,7 +593,8 @@ class ChunkUploadQueue {
       }
     };
 
-    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    const locks =
+      typeof navigator !== "undefined" ? navigator.locks : undefined;
     if (!locks?.request) return work();
     return locks.request(
       `openside-chunk:${item.id}`,
@@ -640,6 +695,7 @@ class ChunkUploadQueue {
 
     this.listener.onPending(this.items.length);
     this.syncProgress(true);
+    void this.refill();
     this.pump();
   }
 

@@ -22,7 +22,7 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function fixture(t) {
+async function fixture(t, { loseRegistration = false } = {}) {
   const context = await browser.newContext();
   t.after(() => context.close());
   const presigns = [],
@@ -38,17 +38,21 @@ async function fixture(t) {
       });
     if (pathname === "/app.js")
       return route.fulfill({ contentType: "text/javascript", body: code });
-    if (pathname === "/upload") return route.fulfill({ status: 200 });
+    if (pathname === "/upload") {
+      await gate.promise;
+      return route.fulfill({ status: 200 });
+    }
     if (pathname.endsWith("/presign")) {
       const body = request.postDataJSON();
       presigns.push(body.sequenceNumber);
-      await gate.promise;
       return route.fulfill({
         json: { data: { uploadUrl: "/upload", assetKey: "test" } },
       });
     }
     if (pathname.endsWith("/segment")) {
       registrations.push(request.postDataJSON().sequenceNumber);
+      if (loseRegistration && registrations.length === 1)
+        return route.abort("connectionreset");
       return route.fulfill({ json: { data: {} } });
     }
     return route.abort();
@@ -116,50 +120,57 @@ async function seed(page, count, size = 16) {
   );
 }
 
-test("large legacy backlog starts uploading before reading the entire store", async (t) => {
-  const { page, release } = await fixture(t);
-  await seed(page, 4096, 32768);
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("HeapProfiler.collectGarbage");
-  const stats = await page.evaluate(async () => {
-    const reads = [];
-    for (const type of [IDBObjectStore, IDBIndex]) {
-      const original = type.prototype.getAll;
-      type.prototype.getAll = function (...args) {
-        const req = original.apply(this, args);
-        req.addEventListener("success", () => reads.push(req.result.length));
-        return req;
+for (const upgraded of [false, true]) {
+  test(`bounded startup for 4096 chunks (already indexed: ${upgraded})`, async (t) => {
+    const { page, release } = await fixture(t);
+    await seed(page, 4096, 32768);
+    if (upgraded)
+      assert.equal(
+        await page.evaluate(() => window.maxSequence("track")),
+        4095,
+      );
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("HeapProfiler.collectGarbage");
+    const stats = await page.evaluate(async () => {
+      const reads = [];
+      for (const type of [IDBObjectStore, IDBIndex]) {
+        const original = type.prototype.getAll;
+        type.prototype.getAll = function (...args) {
+          const req = original.apply(this, args);
+          req.addEventListener("success", () => reads.push(req.result.length));
+          return req;
+        };
+      }
+      const start = performance.now(),
+        base = performance.memory.usedJSHeapSize;
+      let peak = base;
+      const sample = setInterval(() => {
+        peak = Math.max(peak, performance.memory.usedJSHeapSize);
+      }, 5);
+      const first = Promise.withResolvers();
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function (...args) {
+        if (args[0] instanceof Blob) first.resolve(performance.now() - start);
+        return send.apply(this, args);
       };
-    }
-    const start = performance.now(),
-      base = performance.memory.usedJSHeapSize;
-    let peak = base;
-    const sample = setInterval(() => {
-      peak = Math.max(peak, performance.memory.usedJSHeapSize);
-    }, 5);
-    const first = Promise.withResolvers();
-    const send = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.send = function (...args) {
-      first.resolve(performance.now() - start);
-      return send.apply(this, args);
-    };
-    void window.uploader.resumeOrphans({ minAgeMs: 300000 });
-    const firstMs = await first.promise;
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    clearInterval(sample);
-    return {
-      firstMs,
-      base,
-      peak,
-      reads,
-      pending: window.uploader.pendingCount,
-    };
+      void window.uploader.resumeOrphans({ minAgeMs: 300000 });
+      const firstMs = await first.promise;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      clearInterval(sample);
+      return {
+        firstMs,
+        base,
+        peak,
+        reads,
+        pending: window.uploader.pendingCount,
+      };
+    });
+    console.log("4096 x 32 KiB, first PUT and sampled JS heap", stats);
+    release();
+    assert.ok(stats.reads.every((n) => n <= 64));
+    assert.ok(stats.pending > 0 && stats.pending <= 64);
   });
-  console.log("4096 x 32 KiB, first presign and sampled JS heap", stats);
-  release();
-  assert.ok(stats.reads.every((n) => n <= 64));
-  assert.ok(stats.pending > 0 && stats.pending <= 64);
-});
+}
 
 test("recovery keeps numeric order, ignores young and screen chunks and drains all pages", async (t) => {
   const { page, release, registrations } = await fixture(t);
@@ -184,4 +195,71 @@ test("recovery keeps numeric order, ignores young and screen chunks and drains a
     ),
     [false, true, true, false],
   );
+});
+
+test("two tabs upgrading and resuming together upload each chunk once", async (t) => {
+  const { page, open, release, presigns, registrations } = await fixture(t);
+  await seed(page, 70);
+  const tabs = [page, await open()];
+  await Promise.all(
+    tabs.map((tab) =>
+      tab.evaluate(() => window.uploader.resumeOrphans({ minAgeMs: 300000 })),
+    ),
+  );
+  release();
+  for (const tab of tabs)
+    assert.equal(
+      await tab.evaluate(() => window.uploader.waitUntilDrained(30000)),
+      true,
+    );
+  const expected = Array.from({ length: 70 }, (_, i) => i);
+  assert.deepEqual(
+    presigns.sort((a, b) => a - b),
+    expected,
+  );
+  assert.deepEqual(
+    registrations.sort((a, b) => a - b),
+    expected,
+  );
+});
+
+test("a lost registration response retries metadata without repeating the PUT", async (t) => {
+  const { page, release, presigns, registrations } = await fixture(t, {
+    loseRegistration: true,
+  });
+  await seed(page, 1);
+  release();
+  assert.equal(
+    await page.evaluate(async () => {
+      await window.uploader.resumeOrphans({ minAgeMs: 300000 });
+      return window.uploader.waitUntilDrained(15000);
+    }),
+    true,
+  );
+  assert.deepEqual(presigns, [0]);
+  assert.deepEqual(registrations, [0, 0]);
+  assert.equal(await page.evaluate(() => window.hasChunk("track:0")), false);
+});
+
+test("discard during PUT removes queued and unread pages but keeps other sessions", async (t) => {
+  const { page, release, presigns } = await fixture(t);
+  await seed(page, 275);
+  const uploading = page.waitForRequest("**/upload");
+  await page.evaluate(() =>
+    window.uploader.resumeOrphans({ minAgeMs: 300000 }),
+  );
+  await uploading;
+  const discarded = page.evaluate(() =>
+    window.uploader.discardSession("session"),
+  );
+  await page.waitForFunction(async () => !(await window.hasChunk("track:274")));
+  release();
+  await discarded;
+  assert.equal(
+    await page.evaluate(() => window.uploader.waitUntilDrained(5000)),
+    true,
+  );
+  assert.equal(await page.evaluate(() => window.maxSequence("track")), -1);
+  assert.equal(await page.evaluate(() => window.hasChunk("recent:0")), true);
+  assert.deepEqual(presigns, [0]);
 });
