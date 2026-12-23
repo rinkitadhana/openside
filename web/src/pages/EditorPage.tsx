@@ -12,6 +12,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import EditReviewPanel from "@/components/Editor/EditReviewPanel";
 import ManageExistingReviewLinks from "@/components/Editor/ManageExistingReviewLinks";
 import EditorCanvas from "@/components/Editor/EditorCanvas";
+import EditorExitGuard from "@/components/Editor/EditorExitGuard";
 import EditorPanels from "@/components/Editor/EditorPanels";
 import EditorTimeline from "@/components/Editor/EditorTimeline";
 import EditorToolbar from "@/components/Editor/EditorToolbar";
@@ -45,7 +46,6 @@ import {
 import PageTitle from "@/components/shared/PageTitle";
 import { useCommentsRailResizer } from "@/components/shared/CommentsRailResizer";
 import { cn } from "@/lib/utils";
-import { toast } from "@/lib/toast";
 import {
   cutTrackRange,
   splitTrackClip,
@@ -218,7 +218,8 @@ const Editor = ({
     setReady(true);
   }, [project]);
 
-  const { status, flush } = useAutosave(project.sessionId, ready);
+  const autosave = useAutosave(project.sessionId, ready);
+  const { status, flush } = autosave;
   const onCreateClip = async (
     name: string,
     range: { startMs: number; endMs: number },
@@ -351,6 +352,7 @@ const Editor = ({
 
   return (
     <div className="flex h-dvh min-w-0 flex-col overflow-x-clip bg-background text-foreground">
+      <EditorExitGuard autosave={autosave} />
       <PageTitle title={`Edit · ${project.title}`} />
       <header className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border px-3 py-1 sm:flex sm:h-12 sm:gap-3 sm:py-0">
         <Link
@@ -405,11 +407,7 @@ const Editor = ({
           Edit
           <select
             value={project.edit.id}
-            onChange={async (event) => {
-              const id = event.currentTarget.value;
-              if (await flush()) openEdit(id);
-              else toast.error("Save the current edit before switching.");
-            }}
+            onChange={(event) => openEdit(event.currentTarget.value)}
             className="h-7 max-w-[16rem] rounded-md border border-border bg-primary px-2 text-foreground"
           >
             {project.edits.map((edit) => (
