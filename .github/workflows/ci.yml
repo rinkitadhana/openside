@@ -30,12 +30,85 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: core/pnpm-lock.yaml
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec tsx --test src/lib/ics.test.ts
       - run: pnpm db:generate
+      - run: pnpm test
+      - run: pnpm test:audio
       - run: pnpm lint
       - run: pnpm exec tsc --noEmit
       - run: pnpm build
+
+  integration:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 55484:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      POLAR_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_polar_test
+      METERING_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_metering_test
+      RETENTION_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_retention_test
+      RECOVERY_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_recovery_test
+      EXPORT_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_export_test
+      ATTEMPT_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_attempt_test
+      FINALIZE_ROTATION_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_finalize_rotation_test
+      ROTATION_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_rotation_test
+      SPACES_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/openside_spaces_test
+      EXPORT_TEST_REDIS_URL: redis://127.0.0.1:55484/15
+      FINALIZE_ROTATION_TEST_REDIS_URL: redis://127.0.0.1:55484/13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.27.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: core/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - name: Create databases and replay migrations
+        shell: bash
+        run: |
+          for url in "$POLAR_TEST_DATABASE_URL" "$METERING_TEST_DATABASE_URL" \
+            "$RETENTION_TEST_DATABASE_URL" "$RECOVERY_TEST_DATABASE_URL" \
+            "$EXPORT_TEST_DATABASE_URL" "$ATTEMPT_TEST_DATABASE_URL" \
+            "$FINALIZE_ROTATION_TEST_DATABASE_URL" "$ROTATION_TEST_DATABASE_URL" \
+            "$SPACES_TEST_DATABASE_URL"; do
+            createdb --maintenance-db="$DATABASE_URL" "${url##*/}"
+            DATABASE_URL="$url" pnpm exec prisma migrate deploy
+          done
+      - run: pnpm test:integration
 
   web:
     runs-on: ubuntu-latest
@@ -53,5 +126,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:browser
       - run: pnpm lint
       - run: pnpm build
