@@ -213,7 +213,20 @@ Open http://localhost:3000 and you're in.
 ### 5. Deploy
 
 - **Web** - `cd web && pnpm deploy` builds and deploys to Cloudflare Workers.
-- **Core** - `cd core && pnpm build`, then run `pnpm start` (API), and `pnpm worker:finalize` + `pnpm worker:general` (workers).
+- **Core** - Run `cd core && pnpm build` and apply migrations with `pnpm db:migrate`.
+  Start the API with `pnpm start` and run each worker in its own service with
+  `pnpm worker:finalize`, `pnpm worker:general`, and `pnpm worker:export`.
+  Share the same database and Redis across the API and workers.
+  For a two-worker deployment, set `EXPORT_ON_GENERAL_WORKER=true` on both the
+  API and general worker so the general worker handles exports.
+- **Sleeping workers** - Follow the [wake-on-demand setup](#wake-on-demand-worker).
+  For the three-worker deployment, set all three role-specific wake URLs on
+  the API, including `EXPORT_WORKER_WAKE_URL`. With the two-worker override,
+  exports use `GENERAL_WORKER_WAKE_URL`. Use the same `WORKER_WAKE_SECRET` on
+  the API and workers and keep the API always on.
+
+Verify the deployment by letting the worker go idle, then exporting a short
+recording in the editor. The export should reach **Ready** and download successfully.
 
 ---
 
