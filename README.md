@@ -237,6 +237,8 @@ Issues and PRs are always welcome. Before opening a PR, test your changes proper
 Run `pnpm test` from `core` or `web` for that package's Node tests. From
 `core`, run `pnpm test:audio` with Bun installed. From `web`, install Chromium
 with `pnpm exec playwright install chromium` and run `pnpm test:browser`.
+From `web`, `pnpm typecheck` checks the app, Vite configs, and Cloudflare
+Worker. It generates Worker bindings from `wrangler.jsonc` before checking.
 The core media tests need FFmpeg with the `drawtext` filter. Set `FFMPEG_BIN`
 to a compatible FFmpeg executable if the bundled binary lacks that filter.
 

@@ -1,5 +1,3 @@
-/// <reference types="@cloudflare/workers-types" />
-
 import { SITE_URL, getSeoMeta, type SeoMeta } from "../src/lib/seo";
 
 // Matches join codes minted by generateJoinCode() in
@@ -60,10 +58,6 @@ function rewriteMarketingHead(
     .on('meta[name="twitter:title"]', new MetaContentRewriter(seo.title))
     .on('meta[name="twitter:description"]', new MetaContentRewriter(seo.description))
     .transform(response);
-}
-
-interface Env {
-  ASSETS: Fetcher;
 }
 
 // Where scripts/prerender.mjs writes each marketing page's rendered HTML.
