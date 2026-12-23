@@ -15,19 +15,13 @@
 const DB_NAME = "openside-recordings";
 const STORE = "chunks";
 
-/**
- * DB_VERSION / migration note (raw-PCM fields):
- *
- * The PCM pipeline adds three optional fields to BufferedChunk
- * (sampleRate/bitDepth/channelCount). IndexedDB object stores are schemaless at
- * the RECORD level - new fields on stored objects need NO version bump and NO
- * upgrade transaction; only new stores/indexes do. Adding a value migration here
- * would mean pinning an explicit version, which is exactly what reintroduces the
- * VersionError this module was rewritten to avoid (openDb adopts whatever version
- * exists on disk on purpose). So there is intentionally no version bump for these
- * fields - they simply flow through putChunk/getAllChunks. If a future change
- * needs a new INDEX, add it inside the `store missing` reopen path in openDb().
- */
+const indexes = {
+  bySession: "spaceRecordingSessionId",
+  byRecording: "participantRecordingId",
+  byRecordingSession: "recordingSessionId",
+  byCreatedAt: "createdAt",
+  byTrackSequence: ["participantRecordingId", "sequenceNumber"],
+};
 
 export type BufferedTrackType =
   | "combined"
@@ -54,10 +48,7 @@ export interface BufferedChunk {
   mimeType: string;
   blob: Blob;
   createdAt: number;
-  // Raw-PCM ("pcm" trackType) chunks only: the audio format the server needs to
-  // write a valid WAV header at finalization. Null/undefined for every other
-  // track. These live directly on the record - see the DB_VERSION note below on
-  // why adding them requires no IndexedDB upgrade.
+  // Raw PCM chunks carry the audio format needed to write a WAV header.
   sampleRate?: number;
   bitDepth?: number;
   channelCount?: number;
@@ -65,19 +56,11 @@ export interface BufferedChunk {
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
-function createStore(db: IDBDatabase): void {
-  const store = db.createObjectStore(STORE, { keyPath: "id" });
-  // Lets us drain/clear by recording session efficiently.
-  store.createIndex("bySession", "spaceRecordingSessionId", { unique: false });
-  store.createIndex("byRecording", "participantRecordingId", { unique: false });
-}
-
 /**
  * Open the DB without pinning a version so we adopt whatever version already
  * exists on disk. Hardcoding a version is a trap: an earlier build (or another
  * branch) may have bumped this DB to a higher version, and reopening at a lower
- * one throws VersionError forever. If the store is missing (fresh DB, or a
- * higher-version DB created by unrelated code), reopen at existing+1 to add it.
+ * one throws VersionError forever. Upgrade only for a missing store or index.
  */
 function openDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
@@ -96,26 +79,39 @@ function openDb(): Promise<IDBDatabase> {
   };
 
   const opening = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME);
-
-    // Fires only for a brand-new DB (version 0 -> 1).
-    request.onupgradeneeded = () => createStore(request.result);
-
-    request.onsuccess = () => {
-      const db = request.result;
-      if (db.objectStoreNames.contains(STORE)) {
-        resolve(watch(db));
-        return;
-      }
-      // Store missing on an existing DB: bump the version to create it.
-      const nextVersion = db.version + 1;
-      db.close();
-      const upgrade = indexedDB.open(DB_NAME, nextVersion);
-      upgrade.onupgradeneeded = () => createStore(upgrade.result);
-      upgrade.onsuccess = () => resolve(watch(upgrade.result));
-      upgrade.onerror = () => reject(upgrade.error);
+    const open = (version?: number) => {
+      const request = indexedDB.open(DB_NAME, version);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const store = db.objectStoreNames.contains(STORE)
+          ? request.transaction!.objectStore(STORE)
+          : db.createObjectStore(STORE, { keyPath: "id" });
+        for (const [name, path] of Object.entries(indexes)) {
+          if (!store.indexNames.contains(name)) store.createIndex(name, path);
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const names = db.objectStoreNames.contains(STORE)
+          ? tx(db, "readonly").indexNames
+          : null;
+        if (
+          names &&
+          Object.keys(indexes).every((name) => names.contains(name))
+        ) {
+          resolve(watch(db));
+          return;
+        }
+        db.close();
+        open(db.version + 1);
+      };
+      request.onerror = () => {
+        // A different tab may have upgraded past our requested version.
+        if (version && request.error?.name === "VersionError") open();
+        else reject(request.error);
+      };
     };
-    request.onerror = () => reject(request.error);
+    open();
   });
 
   dbPromise = opening;
@@ -186,28 +182,64 @@ export async function getMaxBufferedSequence(
   participantRecordingId: string,
 ): Promise<number> {
   const db = await openDb();
-  const keys = await promisifyRequest(
-    tx(db, "readonly")
-      .index("byRecording")
-      .getAllKeys(IDBKeyRange.only(participantRecordingId)),
+  const range = IDBKeyRange.bound(
+    [participantRecordingId],
+    [participantRecordingId, []],
   );
-  let max = -1;
-  for (const key of keys) {
-    const seq = Number(String(key).split(":").pop());
-    if (Number.isFinite(seq) && seq > max) max = seq;
-  }
-  return max;
+  const cursor = await promisifyRequest(
+    tx(db, "readonly").index("byTrackSequence").openKeyCursor(range, "prev"),
+  );
+  return cursor ? (cursor.key as [string, number])[1] : -1;
 }
 
-/** All buffered chunks, oldest first (by sequence/created order). */
-export async function getAllChunks(): Promise<BufferedChunk[]> {
+/** The last chunk can disappear between pages, so resume by key, not offset. */
+export async function getChunkPage(
+  after:
+    | Pick<BufferedChunk, "participantRecordingId" | "sequenceNumber">
+    | undefined,
+  limit: number,
+): Promise<BufferedChunk[]> {
+  if (!Number.isSafeInteger(limit) || limit < 1)
+    throw new RangeError("Invalid chunk page size");
   const db = await openDb();
-  const all = await promisifyRequest(
-    tx(db, "readonly").getAll() as IDBRequest<BufferedChunk[]>,
+  const range = after
+    ? IDBKeyRange.lowerBound(
+        [after.participantRecordingId, after.sequenceNumber],
+        true,
+      )
+    : undefined;
+  return promisifyRequest(
+    tx(db, "readonly").index("byTrackSequence").getAll(range, limit),
   );
-  return all.sort(
-    (a, b) =>
-      a.createdAt - b.createdAt || a.sequenceNumber - b.sequenceNumber,
+}
+
+async function deleteMatchingChunks(
+  index: keyof typeof indexes,
+  range: IDBKeyRange,
+): Promise<number> {
+  const batchSize = 128;
+  let count = 0;
+  for (;;) {
+    const db = await openDb();
+    const store = tx(db, "readwrite");
+    // Select and remove keys in one transaction so a newer write cannot be
+    // deleted using stale metadata. Never materialize the blobs for cleanup.
+    const keys = await promisifyRequest(
+      store.index(index).getAllKeys(range, batchSize),
+    );
+    for (const key of keys) store.delete(key);
+    await waitForCommit(store.transaction);
+    count += keys.length;
+    if (keys.length < batchSize) return count;
+  }
+}
+
+export async function deleteSessionChunks(
+  recordingSessionId: string,
+): Promise<void> {
+  await deleteMatchingChunks(
+    "byRecordingSession",
+    IDBKeyRange.only(recordingSessionId),
   );
 }
 
@@ -221,16 +253,8 @@ export async function getAllChunks(): Promise<BufferedChunk[]> {
  * generous age cutoff purges only the dead ones. Returns how many were removed.
  */
 export async function purgeStaleChunks(maxAgeMs: number): Promise<number> {
-  const db = await openDb();
-  const all = await promisifyRequest(
-    tx(db, "readonly").getAll() as IDBRequest<BufferedChunk[]>,
+  return deleteMatchingChunks(
+    "byCreatedAt",
+    IDBKeyRange.upperBound(Date.now() - maxAgeMs, true),
   );
-  const cutoff = Date.now() - maxAgeMs;
-  const stale = all.filter((chunk) => (chunk.createdAt ?? 0) < cutoff);
-  if (stale.length === 0) return 0;
-
-  const store = tx(db, "readwrite");
-  for (const chunk of stale) store.delete(chunk.id);
-  await waitForCommit(store.transaction);
-  return stale.length;
 }
