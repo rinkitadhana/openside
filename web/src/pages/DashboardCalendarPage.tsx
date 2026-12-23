@@ -485,8 +485,12 @@ const DashboardCalendarPage = () => {
     // Still-scheduled sessions: upcoming if their time hasn't come yet,
     // missed if it passed without the host ever starting them.
     const now = Date.now();
-    const scheduled = (upcomingQuery.data ?? [])
-      .concat(missedQuery.data ?? [])
+    const scheduledSpaces = new Map(
+      [...(upcomingQuery.data ?? []), ...(missedQuery.data ?? [])].map(
+        (space) => [space.id, space] as const,
+      ),
+    );
+    const scheduled = Array.from(scheduledSpaces.values())
       .map(spaceEvent)
       .filter((e): e is CalendarEvent => e !== null);
     const upcoming = scheduled

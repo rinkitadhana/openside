@@ -384,7 +384,14 @@ export const useGetUserSpaces = (
       return data.data;
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    select: (data) => data.pages.flatMap((page) => page.spaces),
+    select: (data) =>
+      Array.from(
+        new Map(
+          data.pages.flatMap((page) =>
+            page.spaces.map((space) => [space.id, space] as const),
+          ),
+        ).values(),
+      ),
     enabled: enabled && isLoaded && !!isSignedIn,
     staleTime: 30000,
     retry: 1,
