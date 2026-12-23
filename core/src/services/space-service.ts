@@ -1,4 +1,4 @@
-import { prisma } from "../db/index.ts";
+import { type Prisma, prisma } from "../db/index.ts";
 import { isSelfHostActive } from "./infra-service.ts";
 import {
 	createLiveKitRoom,
@@ -757,104 +757,240 @@ export async function isUserParticipant(
 	return !!participant;
 }
 
-export async function getUserSpaces(
-	userId: string,
-	filter?: "hosted" | "participated" | "all",
-) {
-	const filterType = filter || "all";
+export type UserSpaceFilter = "hosted" | "participated" | "all";
 
-	if (filterType === "hosted") {
-		// Spaces where user is the host
-		return await prisma.space.findMany({
-			where: { hostId: userId },
-			select: userSpaceSelect,
-			orderBy: { createdAt: "desc" },
-		});
+type UserSpaceView =
+	| "history"
+	| "projects"
+	| "upcoming"
+	| "missed"
+	| "calendar";
+
+interface UserSpacesQuery {
+	filter: UserSpaceFilter;
+	view: UserSpaceView;
+	limit: number;
+	from?: Date;
+	to?: Date;
+	asOf: Date;
+	after?: { date: Date; id: string };
+}
+
+function parseDate(value: unknown): Date | undefined {
+	if (typeof value !== "string") return;
+	const date = new Date(value);
+	if (!Number.isFinite(date.getTime()) || date.toISOString() !== value) return;
+	return date;
+}
+
+export function parseUserSpacesQuery(
+	params: Record<string, unknown>,
+): UserSpacesQuery | null {
+	const {
+		filter = "all",
+		view = "history",
+		limit = "24",
+		from,
+		to,
+		cursor,
+	} = params;
+	if (filter !== "all" && filter !== "hosted" && filter !== "participated")
+		return null;
+	if (
+		view !== "history" &&
+		view !== "projects" &&
+		view !== "upcoming" &&
+		view !== "missed" &&
+		view !== "calendar"
+	)
+		return null;
+	if (
+		typeof limit !== "string" ||
+		!/^[1-9][0-9]?$/.test(limit) ||
+		Number(limit) > 50
+	)
+		return null;
+
+	const start = parseDate(from);
+	const end = parseDate(to);
+	if (view === "calendar") {
+		if (!start || !end || start >= end) return null;
+	} else if (from !== undefined || to !== undefined) {
+		return null;
 	}
 
-	if (filterType === "participated") {
-		// Spaces where user participated (not as host)
-		const participations = await prisma.spaceParticipant.findMany({
-			where: {
-				userId,
-				space: {
-					hostId: { not: userId },
-				},
-			},
-			select: {
-				role: true,
-				joinedAt: true,
-				space: {
-					select: userSpaceSelect,
-				},
-			},
-			orderBy: { joinedAt: "desc" },
-		});
-
-		return participations.map((p) => ({
-			...p.space,
-			participantRole: p.role,
-			participantJoinedAt: p.joinedAt,
-		}));
+	const query: UserSpacesQuery = {
+		filter,
+		view,
+		limit: Number(limit),
+		from: start,
+		to: end,
+		asOf: new Date(),
+	};
+	if (cursor === undefined) return query;
+	if (
+		typeof cursor !== "string" ||
+		cursor.length > 1024 ||
+		!/^[A-Za-z0-9_-]+$/.test(cursor)
+	)
+		return null;
+	try {
+		const decoded: unknown = JSON.parse(
+			Buffer.from(cursor, "base64url").toString("utf8"),
+		);
+		if (!Array.isArray(decoded)) return null;
+		const [scope, snapshot, position, id] = decoded as unknown[];
+		const asOf = parseDate(snapshot);
+		const date = parseDate(position);
+		if (
+			scope !== userSpacesScope(query) ||
+			!asOf ||
+			asOf > query.asOf ||
+			!date ||
+			typeof id !== "string" ||
+			!id ||
+			id.length > 128
+		)
+			return null;
+		return { ...query, asOf, after: { date, id } };
+	} catch {
+		return null;
 	}
+}
 
-	// All spaces (hosted + participated + scheduled ones you're invited to)
-	const user = await prisma.user.findUnique({
-		where: { id: userId },
-		select: { email: true },
-	});
-	const [hostedSpaces, participatedSpaces, invitedSpaces] = await Promise.all([
-		prisma.space.findMany({
-			where: { hostId: userId },
-			select: userSpaceSelect,
-		}),
-		prisma.spaceParticipant.findMany({
-			where: {
-				userId,
-				space: {
-					hostId: { not: userId },
-				},
-			},
-			select: {
-				role: true,
-				joinedAt: true,
-				space: {
-					select: userSpaceSelect,
-				},
-			},
-		}),
-		// Invitees are stored lowercased at schedule time. Only upcoming
-		// sessions - once it's run, it shows up via participation if they joined.
-		user
-			? prisma.space.findMany({
-					where: {
-						status: "SCHEDULED",
-						hostId: { not: userId },
-						invitees: { has: user.email.toLowerCase() },
-					},
-					select: userSpaceSelect,
+function userSpacesScope({ filter, view, from, to }: UserSpacesQuery): string {
+	return JSON.stringify([filter, view, from, to]);
+}
+
+export async function getUserSpaces(userId: string, query: UserSpacesQuery) {
+	const { filter, view, limit, asOf, after, from, to } = query;
+	const meetingSchedule = view === "upcoming" || view === "missed";
+	const direction = view === "upcoming" ? "asc" : "desc";
+	const orderField = meetingSchedule ? "scheduledFor" : "createdAt";
+	const user =
+		filter === "all" && (meetingSchedule || view === "calendar")
+			? await prisma.user.findUnique({
+					where: { id: userId },
+					select: { email: true },
 				})
-			: Promise.resolve([]),
-	]);
+			: null;
 
-	const hosted = hostedSpaces.map((s) => ({
-		...s,
-		userRole: "HOST" as const,
-	}));
+	const participation = { userId, joinedAt: { lte: asOf } };
+	const participated = {
+		hostId: { not: userId },
+		participants: { some: participation },
+	};
+	const visible: Prisma.SpaceWhereInput =
+		filter === "hosted"
+			? { hostId: userId }
+			: filter === "participated"
+				? participated
+				: {
+						OR: [
+							{ hostId: userId },
+							participated,
+							...(user
+								? [
+										{
+											status: "SCHEDULED" as const,
+											invitees: { has: user.email.toLowerCase() },
+										},
+									]
+								: []),
+						],
+					};
 
-	const participated = participatedSpaces.map((p) => ({
-		...p.space,
-		userRole: p.role,
-		participantJoinedAt: p.joinedAt,
-	}));
+	let selection: Prisma.SpaceWhereInput;
+	switch (view) {
+		case "history":
+			selection = {
+				status: { in: ["ENDED", "PROCESSING", "READY"] },
+				OR: [{ endTime: { lt: asOf } }, { endTime: null }],
+			};
+			break;
+		case "projects":
+			selection = { recordingSessions: { some: { createdAt: { lte: asOf } } } };
+			break;
+		case "upcoming":
+		case "missed":
+			selection = {
+				status: "SCHEDULED",
+				scheduledFor: view === "upcoming" ? { gte: asOf } : { lt: asOf },
+			};
+			break;
+		case "calendar": {
+			const range = { gte: from, lt: to };
+			selection = {
+				AND: [
+					{
+						OR: [{ status: "SCHEDULED" }, { recordingSessions: { some: {} } }],
+					},
+					{
+						OR: [
+							{ scheduledFor: range },
+							{ scheduledFor: null, startTime: range },
+							{ scheduledFor: null, startTime: null, createdAt: range },
+						],
+					},
+				],
+			};
+			break;
+		}
+	}
 
-	const seen = new Set([...hosted, ...participated].map((s) => s.id));
-	const invited = invitedSpaces
-		.filter((s) => !seen.has(s.id))
-		.map((s) => ({ ...s, userRole: "INVITED" as const }));
+	const comparison = direction === "asc" ? "gt" : "lt";
+	const boundary: Prisma.SpaceWhereInput = after
+		? {
+				OR: [
+					{ [orderField]: { [comparison]: after.date } },
+					{ [orderField]: after.date, id: { [comparison]: after.id } },
+				],
+			}
+		: {};
 
-	// Combine and sort by createdAt
-	return [...hosted, ...participated, ...invited].sort(
-		(a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-	);
+	const rows = await prisma.space.findMany({
+		where: {
+			AND: [visible, selection, boundary, { createdAt: { lte: asOf } }],
+		},
+		select: {
+			...userSpaceSelect,
+			participants: {
+				where: participation,
+				orderBy: [{ joinedAt: "desc" }, { id: "desc" }],
+				take: 1,
+				select: { role: true, joinedAt: true },
+			},
+		},
+		orderBy: [{ [orderField]: direction }, { id: direction }],
+		take: limit + 1,
+	});
+
+	const hasMore = rows.length > limit;
+	const spaces = rows.slice(0, limit).map(({ participants, ...space }) => {
+		const [participant] = participants;
+		if (space.hostId === userId) return { ...space, userRole: "HOST" as const };
+		if (participant)
+			return {
+				...space,
+				userRole: participant.role,
+				...(filter === "participated"
+					? { participantRole: participant.role }
+					: {}),
+				participantJoinedAt: participant.joinedAt,
+			};
+		return { ...space, userRole: "INVITED" as const };
+	});
+	const last = spaces.at(-1);
+	const nextCursor =
+		hasMore && last
+			? Buffer.from(
+					JSON.stringify([
+						userSpacesScope(query),
+						asOf,
+						last[orderField],
+						last.id,
+					]),
+				).toString("base64url")
+			: null;
+	return { spaces, count: spaces.length, nextCursor };
 }

@@ -90,6 +90,7 @@ export interface UserSpacesResponse {
   data: {
     spaces: Space[];
     count: number;
+    nextCursor: string | null;
   };
   message: string;
 }

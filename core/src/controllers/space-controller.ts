@@ -16,6 +16,7 @@ import {
 	getSpaceByJoinCode,
 	getUserSpaces,
 	isUserParticipant,
+	parseUserSpacesQuery,
 	resumeHostSpace,
 	scheduleSpace,
 	updateSpace,
@@ -687,32 +688,23 @@ export async function getUserSpacesController(
 			return;
 		}
 
-		const { filter } = req.query;
-
-		// Validate filter if provided
-		const validFilters = ["hosted", "participated", "all"];
-		if (filter && !validFilters.includes(filter as string)) {
+		const query = parseUserSpacesQuery(req.query);
+		if (!query) {
 			res.status(400).json({
 				success: false,
 				data: null,
-				message: "Filter must be 'hosted', 'participated', or 'all'!",
+				message: "Invalid space filter, view, date range, limit or cursor!",
 			});
 			return;
 		}
 
 		const user = await findOrCreateUser(req.user);
 
-		const spaces = await getUserSpaces(
-			user.id,
-			filter as "hosted" | "participated" | "all" | undefined,
-		);
+		const page = await getUserSpaces(user.id, query);
 
 		res.status(200).json({
 			success: true,
-			data: {
-				spaces,
-				count: spaces.length,
-			},
+			data: page,
 			message: "User spaces retrieved successfully!",
 		});
 	} catch (error: unknown) {

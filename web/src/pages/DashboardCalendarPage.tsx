@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarClock,
   CalendarX,
@@ -83,7 +83,7 @@ const dayKey = (date: Date) =>
 
 const formatTime = (date: Date) =>
   new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(
-    date
+    date,
   );
 
 // A meeting's calendar date is its scheduled time if set, otherwise when it
@@ -217,20 +217,78 @@ const ListHeading = ({ label, count }: { label: string; count: number }) => (
   </div>
 );
 
+function MoreCalendarEvents({
+  query,
+  label,
+}: {
+  query: ReturnType<typeof useGetUserSpaces>;
+  label: string;
+}) {
+  if (!query.hasNextPage && !query.isError) return null;
+  return (
+    <button
+      type="button"
+      disabled={query.isFetching}
+      className="self-start rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
+      onClick={() =>
+        void (query.hasNextPage ? query.fetchNextPage() : query.refetch())
+      }
+    >
+      {query.isFetching
+        ? "Loading…"
+        : query.isError
+          ? "Retry loading events"
+          : label}
+    </button>
+  );
+}
+
 const DashboardCalendarPage = () => {
   const navigate = useNavigate();
   const [focusDate, setFocusDate] = useState(() => new Date());
   const [view, setView] = useState<CalendarView>("month");
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
-  const { data: spaces = [], isLoading: areSpacesLoading } =
-    useGetUserSpaces("all");
+  const isList = view === "list";
+  const gridStart = startOfWeek(
+    view === "month"
+      ? new Date(focusDate.getFullYear(), focusDate.getMonth(), 1)
+      : focusDate,
+  );
+  const gridEnd =
+    view === "month"
+      ? addDays(
+          startOfWeek(
+            new Date(focusDate.getFullYear(), focusDate.getMonth() + 1, 0),
+          ),
+          7,
+        )
+      : addDays(gridStart, 7);
+  const grid = useGetUserSpaces(
+    {
+      view: "calendar",
+      from: gridStart.toISOString(),
+      to: gridEnd.toISOString(),
+    },
+    !isList,
+  );
+  const upcomingQuery = useGetUserSpaces({ view: "upcoming" }, isList);
+  const missedQuery = useGetUserSpaces({ view: "missed" }, isList);
+  const history = useGetUserSpaces({ view: "projects" }, isList);
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = grid;
+  useEffect(() => {
+    if (!isList && hasNextPage && !isFetching && !isFetchNextPageError)
+      void fetchNextPage();
+  }, [isList, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+  const areSpacesLoading = isList
+    ? upcomingQuery.isLoading || missedQuery.isLoading || history.isLoading
+    : grid.isLoading;
   const { data: screenRecordings = [], isLoading: areScreenLoading } =
     useScreenRecordings();
   const isLoading = areSpacesLoading || areScreenLoading;
   const { data: user } = useGetMe();
   const deleteSpace = useDeleteSpace();
   const [pendingDelete, setPendingDelete] = useState<CalendarEvent | null>(
-    null
+    null,
   );
   const deleteDialog = usePresence(pendingDelete);
   // Only the host can delete, and only sessions that haven't happened yet.
@@ -253,7 +311,7 @@ const DashboardCalendarPage = () => {
   const eventsByDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     const events = [
-      ...spaces.filter(isRecordingSession).map(spaceEvent),
+      ...(grid.data ?? []).filter(isRecordingSession).map(spaceEvent),
       ...screenRecordings.map(screenEvent),
     ].filter((e): e is CalendarEvent => e !== null);
     for (const event of events) {
@@ -267,7 +325,7 @@ const DashboardCalendarPage = () => {
       list.sort((a, b) => a.date.getTime() - b.date.getTime());
     }
     return map;
-  }, [spaces, screenRecordings]);
+  }, [grid.data, screenRecordings]);
 
   const openEvent = (event: CalendarEvent) => {
     // A still-scheduled session opens the space/join link so the host can start
@@ -376,11 +434,11 @@ const DashboardCalendarPage = () => {
 
   const goPrev = () =>
     setFocusDate((current) =>
-      view === "month" ? addMonths(current, -1) : addDays(current, -7)
+      view === "month" ? addMonths(current, -1) : addDays(current, -7),
     );
   const goNext = () =>
     setFocusDate((current) =>
-      view === "month" ? addMonths(current, 1) : addDays(current, 7)
+      view === "month" ? addMonths(current, 1) : addDays(current, 7),
     );
   const goToday = () => setFocusDate(new Date());
 
@@ -409,7 +467,7 @@ const DashboardCalendarPage = () => {
     const last = new Date(focusDate.getFullYear(), focusDate.getMonth() + 1, 0);
     const spanDays =
       Math.round(
-        (startOfDay(last).getTime() - gridStart.getTime()) / 86_400_000
+        (startOfDay(last).getTime() - gridStart.getTime()) / 86_400_000,
       ) + 1;
     const weeks = Math.ceil(spanDays / 7);
     return Array.from({ length: weeks * 7 }, (_, i) => addDays(gridStart, i));
@@ -427,8 +485,12 @@ const DashboardCalendarPage = () => {
     // Still-scheduled sessions: upcoming if their time hasn't come yet,
     // missed if it passed without the host ever starting them.
     const now = Date.now();
-    const scheduled = spaces
-      .filter((space) => space.status === "SCHEDULED")
+    const scheduledSpaces = new Map(
+      [...(upcomingQuery.data ?? []), ...(missedQuery.data ?? [])].map(
+        (space) => [space.id, space] as const,
+      ),
+    );
+    const scheduled = Array.from(scheduledSpaces.values())
       .map(spaceEvent)
       .filter((e): e is CalendarEvent => e !== null);
     const upcoming = scheduled
@@ -441,7 +503,7 @@ const DashboardCalendarPage = () => {
     // Recordings = sessions that produced a recording plus screen
     // recordings, regardless of date.
     const recordings = [
-      ...spaces
+      ...(history.data ?? [])
         .filter((space) => (space._count?.recordingSessions ?? 0) > 0)
         .map(spaceEvent),
       ...screenRecordings.map(screenEvent),
@@ -471,7 +533,7 @@ const DashboardCalendarPage = () => {
       missedEvents: missed,
       pastMonths: months,
     };
-  }, [spaces, screenRecordings]);
+  }, [upcomingQuery.data, missedQuery.data, history.data, screenRecordings]);
 
   return (
     <>
@@ -644,7 +706,7 @@ const DashboardCalendarPage = () => {
                       label="Recordings"
                       count={pastMonths.reduce(
                         (total, month) => total + month.events.length,
-                        0
+                        0,
                       )}
                     />
                     {pastMonths.map((month) => (
@@ -661,9 +723,21 @@ const DashboardCalendarPage = () => {
                 )}
               </>
             )}
+            <MoreCalendarEvents
+              query={upcomingQuery}
+              label="Show more upcoming sessions"
+            />
+            <MoreCalendarEvents
+              query={missedQuery}
+              label="Show more missed sessions"
+            />
+            <MoreCalendarEvents query={history} label="Show more recordings" />
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden border-t border-border/70">
+            {grid.isError && (
+              <MoreCalendarEvents query={grid} label="Show more events" />
+            )}
             {/* The grid fills the available height exactly - weeks split the
                 space evenly so nothing scrolls vertically. On narrower viewports
                 the min-width keeps each day box at a usable size and the
@@ -721,7 +795,7 @@ const DashboardCalendarPage = () => {
                             </div>
                           </div>
                         );
-                      }
+                      },
                     )
                   : (view === "month" ? monthGrid : weekGrid).map(
                       (day, index) => {
@@ -789,7 +863,7 @@ const DashboardCalendarPage = () => {
                             </div>
                           </div>
                         );
-                      }
+                      },
                     )}
               </div>
             </div>
