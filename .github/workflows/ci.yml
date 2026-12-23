@@ -37,9 +37,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
+          ffmpeg -hide_banner -filters | awk '$2 == "drawtext" { found = 1 } END { exit !found }'
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
       - run: pnpm test
+        env:
+          FFMPEG_BIN: /usr/bin/ffmpeg
       - run: pnpm test:audio
       - run: pnpm lint
       - run: pnpm exec tsc --noEmit

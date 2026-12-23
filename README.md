@@ -237,8 +237,8 @@ Issues and PRs are always welcome. Before opening a PR, test your changes proper
 Run `pnpm test` from `core` or `web` for that package's Node tests. From
 `core`, run `pnpm test:audio` with Bun installed. From `web`, install Chromium
 with `pnpm exec playwright install chromium` and run `pnpm test:browser`.
-The core media tests need FFmpeg, which the `ffmpeg-static` dependency provides
-when its install script runs.
+The core media tests need FFmpeg with the `drawtext` filter. Set `FFMPEG_BIN`
+to a compatible FFmpeg executable if the bundled binary lacks that filter.
 
 Run `pnpm test:integration` from `core` against disposable local databases.
 The [CI workflow](.github/workflows/ci.yml) lists the database names and test
